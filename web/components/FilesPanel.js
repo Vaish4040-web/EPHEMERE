@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toB64 } from "../lib/bytes";
 import { getOwnerKeys } from "../lib/keys";
 import { listFiles, openFile, sampleProfile, uploadFile } from "../lib/vault";
 
@@ -26,7 +27,7 @@ export default function FilesPanel() {
     (async () => {
       try {
         const k = await getOwnerKeys();
-        setKeys({ fingerprint: k.fingerprint, created: k.created });
+        setKeys({ fingerprint: k.fingerprint, created: k.created, pk: toB64(k.owner.pk.toCompressedBytes()) });
       } catch (e) { setError(`Could not prepare your keys: ${e.message}`); }
       await refresh();
     })();
@@ -90,8 +91,9 @@ export default function FilesPanel() {
               <div className="filehead">
                 <span>{f.label} <span className="mono">({kb(f.sizeBytes)})</span></span>
                 <span className="btnrow" style={{ margin: 0 }}>
-                  <button className="open-btn" onClick={() => open(f.assetId)}>Open</button>
-                  <button className="secondary stored-btn" onClick={() => { setShowStored((s) => ({ ...s, [f.assetId]: !s[f.assetId] })); if (!r) open(f.assetId); }}>
+                  {keys && f.ownerPk !== keys.pk && <span className="note other-keys">other keys: cannot be opened here</span>}
+                  <button className="open-btn" onClick={() => open(f.assetId)} disabled={!!keys && f.ownerPk !== keys.pk}>Open</button>
+                  <button className="secondary stored-btn" disabled={!!keys && f.ownerPk !== keys.pk} onClick={() => { setShowStored((s) => ({ ...s, [f.assetId]: !s[f.assetId] })); if (!r) open(f.assetId); }}>
                     What IPFS holds
                   </button>
                 </span>

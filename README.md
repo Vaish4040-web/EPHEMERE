@@ -17,13 +17,13 @@ python demo/run_all.py
 ```
 
 Then open **http://localhost:3000/vault** and **http://localhost:3000/company**. Press Ctrl+C to stop everything.
-In a second terminal: `python demo/check_m1.py`, `check_m2.py` and `check_m3.py` check that every part works, and `python -m pytest -q` runs the backend tests. Then try the story: in the **Vault** click **Upload a sample profile**; in the **Company portal** click **Send request**; back in the Vault click **Approve**; in the Company portal click **Get the data**.
+In a second terminal: `python demo/check_m1.py` to `check_m4.py` check that every part works, and `python -m pytest -q` runs the backend tests. Then try the story: in the **Vault** click **Upload a sample profile**; in the **Company portal** click **Send request**; back in the Vault click **Approve**; in the Company portal click **Get the data**.
 
 | Folder | Owner | Contents |
 |---|---|---|
 | `circuits/` | A | Circom + SnarkJS age proof (spike done) |
 | `web/` | D | Next.js user vault + company portal |
 | `api/` | B, C | FastAPI: gateway, proxy, access service (see `api/README.md`) |
-| `audit/` | C | Append-only Merkle log |
+| `audit/` | C | Signed, chained audit log (used by the gateway) |
 | `demo/` | all | `run_all.py` starts everything, check scripts, later the end-to-end test |
 | `docs/` | all | Context, interface contract, threat model |

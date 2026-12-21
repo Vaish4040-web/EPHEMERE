@@ -45,3 +45,10 @@ label.field select { margin-top:4px; color: var(--text); }
 .pill.approved { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
 .pill.denied, .pill.expired, .pill.revoked { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--bad); }
 .value { background: var(--bg); border:1px solid var(--ok); border-radius:8px; padding:8px 10px; margin-top:8px; font: 14px ui-monospace, Consolas, monospace; }
+
+.pill.allow { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+.pill.deny { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--bad); }
+.pill.na { background: color-mix(in srgb, var(--muted) 22%, transparent); color: var(--muted); }
+.histrow { border-top:1px solid var(--line); padding:10px 0; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
+.histrow:first-of-type { border-top:0; }
+button.danger { background: transparent; color: var(--bad); border:1px solid var(--bad); }

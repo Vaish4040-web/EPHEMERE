@@ -99,7 +99,12 @@ export default function CompanyPanel() {
               {r.status === "approved" && <div className="btnrow"><button className="get-data-btn" onClick={() => collect(r.requestId)}>Get the data</button></div>}
               {r.status === "pending" && <p className="note">Waiting for {r.subject} to decide...</p>}
               {r.status === "denied" && <p className="note">{r.subject} said no.</p>}
-              {(r.status === "expired" || r.status === "revoked") && <p className="note">This permission has ended.</p>}
+              {(r.status === "expired" || r.status === "revoked") && (
+                <>
+                  <p className="note">This permission has ended.</p>
+                  <div className="btnrow"><button className="secondary get-data-btn" onClick={() => collect(r.requestId)}>Try again anyway</button></div>
+                </>
+              )}
               {res?.value !== undefined && <div className="value data-result">{FIELDS[res.field] ?? res.field}: {String(res.value)}</div>}
               {res?.error && <p className="err data-error">{res.error}</p>}
             </div>

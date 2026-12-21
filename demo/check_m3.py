@@ -1,5 +1,5 @@
 """M3 check: the whole story through the REAL gateway, proxy, access service and IPFS (separate programs, real HTTP).
-Python plays the part of Asha's browser (keys, encryption, permission pieces).
+Python plays the part of the test user's browser (keys, encryption, permission pieces).
 
 Start everything first (python demo/run_all.py), then in a second terminal:
     python demo/check_m3.py                  (about 5 seconds)
@@ -64,7 +64,7 @@ def login(name):
 
 
 class Browser:
-    """What Asha's browser does, in Python."""
+    """What Tester's browser does, in Python."""
 
     def __init__(self):
         self.sk = SecretKey.random()
@@ -89,39 +89,39 @@ class Browser:
         return call("POST", f"/api/user/requests/{request_id}/approve", {"assetId": asset_id, "kfrags": kfrags}, token)
 
 
-def ask(token, field="address", purpose="DELIVERY", duration=600, subject="asha"):
+def ask(token, field="address", purpose="DELIVERY", duration=600, subject="tester"):
     return call("POST", "/api/org/requests", {"subject": subject, "field": field, "purpose": purpose, "durationSec": duration}, token)
 
 
-asha, ravi, qd, fm = (login(n) for n in ("asha", "ravi", "quickdeliver", "freshmart"))
+asha, ravi, qd, fm = (login(n) for n in ("tester", "ravi", "testco", "freshmart"))
 me = Browser()
 asset = me.upload(asha, json.dumps(PROFILE).encode())
-check("Asha uploads her encrypted profile", bool(asset))
+check("Tester uploads her encrypted profile", bool(asset))
 
 st, req = ask(qd)
 rid = req.get("requestId")
-check("QuickDeliver asks for Asha's address (delivery, 10 minutes)", st == 201 and req["status"] == "pending")
+check("TestCo asks for Tester's address (delivery, 10 minutes)", st == 201 and req["status"] == "pending")
 check("the purpose rule: delivery cannot ask for a blood group", code(ask(qd, field="blood_group")) == "PURPOSE_NOT_ALLOWED")
 check("a company cannot ask for a field outside the allowed list", ask(qd, field="password")[0] == 422)
 check("before approval: no data", code(call("POST", f"/api/org/requests/{rid}/access", token=qd)) == "REQUEST_NOT_APPROVED")
 
 inbox = call("GET", "/api/user/requests", token=asha)[1]["requests"]
-check("Asha sees the request in her inbox", any(r["requestId"] == rid and r["org"] == "QuickDeliver" for r in inbox))
+check("Tester sees the request in her inbox", any(r["requestId"] == rid and r["org"] == "TestCo" for r in inbox))
 check("Ravi does not see it, and cannot decide it", call("GET", "/api/user/requests", token=ravi)[1]["requests"] == []
       and call("POST", f"/api/user/requests/{rid}/deny", token=ravi)[0] == 404)
 
 st, ok = me.approve(asha, rid, asset)
-check("Asha approves, using her own keys", st == 200 and ok["status"] == "approved", f"until epoch {ok.get('expiresAt')}")
+check("Tester approves, using her own keys", st == 200 and ok["status"] == "approved", f"until epoch {ok.get('expiresAt')}")
 check("approving twice is refused", me.approve(asha, rid, asset)[0] == 409)
 
 st, got = call("POST", f"/api/org/requests/{rid}/access", token=qd)
-check("QuickDeliver receives the address", st == 200 and got.get("value") == PROFILE["address"])
+check("TestCo receives the address", st == 200 and got.get("value") == PROFILE["address"])
 check("...and ONLY the address (nothing else from the file)", set(got) == {"requestId", "field", "value"}
       and not any(v in json.dumps(got) for v in ("Asha Demo", "90000", "O+", "blood_group")))
-check("FreshMart cannot use QuickDeliver's permission", call("POST", f"/api/org/requests/{rid}/access", token=fm)[0] == 404)
+check("FreshMart cannot use TestCo's permission", call("POST", f"/api/org/requests/{rid}/access", token=fm)[0] == 404)
 check("it keeps working while the permission lasts", call("POST", f"/api/org/requests/{rid}/access", token=qd)[0] == 200)
 
-# a stranger's keys cannot grant access to Asha's file
+# a stranger's keys cannot grant access to Tester's file
 st2, req2 = ask(qd, field="name")
 bad = Browser().approve(asha, req2["requestId"], asset)
 check("permission pieces from someone else's keys are refused", bad[0] == 422 and code(bad) == "BAD_KFRAG")

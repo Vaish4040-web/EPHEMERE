@@ -1,5 +1,5 @@
 """GATEWAY: the only service the browser pages talk to.
-M1: status. M2: files. M3: requests, approvals and access. Later: revoke and the audit log."""
+M1: status. M2: files. M3: requests, approvals and access. M4: revoke, expiry and the audit log."""
 import time
 from contextlib import asynccontextmanager
 
@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from api.common.config import Settings
 from api.common.errors import install_error_handlers
 from api.gateway.assets import make_assets_router
+from api.gateway.audit_service import Audit
 from api.gateway.auth import make_auth
 from api.gateway.db import init_db, table_names
 from api.gateway.internal import InternalClient
@@ -37,7 +38,10 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     app.include_router(auth.router)
     ipfs = IpfsClient(http, settings.ipfs_url)
     app.include_router(make_assets_router(db_path, ipfs, auth.require_user))
-    app.include_router(make_requests_router(db_path, ipfs, InternalClient(http, settings), auth, clock))
+    audit = Audit(settings.data_dir, db_path, clock)      # refuses to start if the log file was tampered with
+    app.state.audit = audit
+    requests_router, _housekeeping = make_requests_router(db_path, ipfs, InternalClient(http, settings), auth, clock, audit)
+    app.include_router(requests_router)
 
     async def check_internal(name: str, url: str) -> dict:
         try:
@@ -75,6 +79,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             "access": await check_internal("access service", settings.access_url),
             "ipfs": await check_ipfs(),
             "database": check_database(),
+            "audit": {"ok": True, "detail": f"{audit.size} events, signed and chained"},
         }
         return {**parts, "allOk": all(p["ok"] for p in parts.values())}
 

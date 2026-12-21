@@ -1,12 +1,12 @@
 """SQLite database.
 
-SCHEMA_VERSION 3 (M3). Uploaded files (assets) are never thrown away by an upgrade. Tables that were
+SCHEMA_VERSION 4 (M4). Uploaded files (assets) are never thrown away by an upgrade. Tables that were
 never used before a milestone may be replaced; anything holding real data needs a proper migration.
 """
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -23,7 +23,11 @@ CREATE INDEX IF NOT EXISTS requests_org ON requests (org_id);
 CREATE INDEX IF NOT EXISTS requests_subject ON requests (subject_id);
 CREATE TABLE IF NOT EXISTS grants (
   id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, asset_id TEXT NOT NULL, status TEXT NOT NULL,
-  expires_epoch INTEGER NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT);
+  expires_epoch INTEGER NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT,
+  proxy_revoked INTEGER NOT NULL DEFAULT 1, expired_logged INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS audit_index (
+  seq INTEGER PRIMARY KEY, subject_id TEXT NOT NULL, org_id TEXT NOT NULL, request_id TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS audit_subject ON audit_index (subject_id);
 """
 
 
@@ -38,6 +42,12 @@ def init_db(path: Path) -> None:
         elif version < 3:      # M2 -> M3: uploaded files (assets) are KEPT; requests and grants were never used before M3
             conn.executescript("DROP TABLE IF EXISTS requests; DROP TABLE IF EXISTS grants;")
         conn.executescript(SCHEMA)
+        # M3 -> M4: requests, grants and files are KEPT; two bookkeeping columns are added to grants
+        have = [r[1] for r in conn.execute("PRAGMA table_info(grants)")]
+        if "proxy_revoked" not in have:
+            conn.execute("ALTER TABLE grants ADD COLUMN proxy_revoked INTEGER NOT NULL DEFAULT 1")
+        if "expired_logged" not in have:
+            conn.execute("ALTER TABLE grants ADD COLUMN expired_logged INTEGER NOT NULL DEFAULT 0")
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:

@@ -1,5 +1,8 @@
 """Requests: a company asks for ONE field for a stated purpose; the person decides; the company gets only that field.
-This is the policy engine. Every rule is checked here, and the proxy enforces expiry and revocation again on its own."""
+This is the policy engine. Every rule is checked here, and the proxy enforces expiry and revocation again on its own.
+
+M4: every decision is written to the audit log (and a decision that cannot be recorded is not carried out),
+a person can revoke a permission, and permissions that run out are logged once and cleaned up."""
 import base64
 import binascii
 import sqlite3
@@ -7,11 +10,12 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.common.errors import ApiError
 from api.common.policy import FIELDS, MAX_DURATION_SEC, MIN_DURATION_SEC, PURPOSES, purpose_allows
+from api.gateway.audit_service import Audit
 from api.gateway.auth import ACCOUNTS, ACCOUNTS_BY_ID, AuthKit
 from api.gateway.internal import InternalClient
 from api.gateway.ipfs import IpfsClient
@@ -60,7 +64,9 @@ class ApproveIn(BaseModel):
         return v
 
 
-def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClient, auth: AuthKit, clock) -> APIRouter:
+def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClient, auth: AuthKit, clock, audit: Audit):
+    """Returns the router and `housekeeping`, a function that logs permissions whose time is up and finishes any
+    revocation the proxy has not confirmed yet. Pages refresh often, so this happens by itself."""
     router = APIRouter()
 
     def connect():
@@ -99,6 +105,48 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             raise ApiError(404, "NOT_FOUND", "Request not found.")
         return row
 
+    def record(event_type, *, row, decision, reason, grant_id=None, asset_id=None):
+        return audit.record(type=event_type, org_id=row["org_id"], decision=decision, reason=reason,
+                            subject_id=row["subject_id"], request_id=row["id"], grant_id=grant_id, asset_id=asset_id)
+
+    # --------------------------------------------------------------- housekeeping
+    async def sweep_expired():
+        """A permission whose time is up is logged ONCE, and the proxy is told to forget its pieces."""
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT g.id AS grant_id, g.asset_id, r.* FROM grants g JOIN requests r ON r.id = g.request_id "
+                "WHERE g.status = 'active' AND g.expired_logged = 0 AND g.expires_epoch <= ?", (clock(),)).fetchall()
+        for row in rows:
+            with connect() as conn:
+                claimed = conn.execute("UPDATE grants SET expired_logged = 1 WHERE id = ? AND expired_logged = 0", (row["grant_id"],)).rowcount
+            if not claimed:
+                continue
+            try:
+                record("EXPIRED", row=row, decision="n/a", reason="TIME_UP", grant_id=row["grant_id"], asset_id=row["asset_id"])
+            except ApiError:
+                with connect() as conn:                # could not write the record: try again next time
+                    conn.execute("UPDATE grants SET expired_logged = 0 WHERE id = ?", (row["grant_id"],))
+                raise
+            try:
+                await internal.proxy_revoke(row["grant_id"])
+            except ApiError:
+                pass                                   # the proxy refuses after expiry on its own anyway
+
+    async def finish_proxy_revocations():
+        with connect() as conn:
+            pending = conn.execute("SELECT id FROM grants WHERE status = 'revoked' AND proxy_revoked = 0").fetchall()
+        for grant in pending:
+            try:
+                await internal.proxy_revoke(grant["id"])
+            except ApiError:
+                return                                 # the proxy is still unreachable: the gateway keeps refusing meanwhile
+            with connect() as conn:
+                conn.execute("UPDATE grants SET proxy_revoked = 1 WHERE id = ?", (grant["id"],))
+
+    async def housekeeping():
+        await finish_proxy_revocations()
+        await sweep_expired()
+
     # --------------------------------------------------------------- public rules
     @router.get("/api/policy")
     def policy():
@@ -122,36 +170,53 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             conn.execute("INSERT INTO requests (id, org_id, subject_id, field, purpose, duration_sec, status, created_at)"
                          " VALUES (?,?,?,?,?,?, 'pending', ?)",
                          (request_id, org["id"], person["id"], body.field, body.purpose, body.durationSec, iso(clock())))
+        audit.record(type="REQUEST_CREATED", org_id=org["id"], decision="n/a", reason="REQUEST_SENT",
+                     subject_id=person["id"], request_id=request_id)
         return {"requestId": request_id, "status": "pending"}
 
     @router.get("/api/org/requests")
-    def org_requests(org: dict = Depends(auth.require_org)):
+    async def org_requests(org: dict = Depends(auth.require_org)):
+        await housekeeping()
         with connect() as conn:
             rows = conn.execute(BASE + "WHERE r.org_id = ? ORDER BY r.created_at DESC, r.rowid DESC", (org["id"],)).fetchall()
         return {"requests": [show(r, for_org=True) for r in rows]}
 
     @router.post("/api/org/requests/{request_id}/access")
     async def access(request_id: str, org: dict = Depends(auth.require_org)):
+        await housekeeping()
         with connect() as conn:
             row = find(conn, request_id, "org_id", org["id"])
             asset = conn.execute("SELECT * FROM assets WHERE id = ?", (row["asset_id"],)).fetchone() if row["asset_id"] else None
+        grant_id, asset_id = row["grant_id"], row["asset_id"]
+
+        def refuse(code: str, status: int, message: str):
+            record("ACCESS_DENIED", row=row, decision="deny", reason=code, grant_id=grant_id, asset_id=asset_id)
+            raise ApiError(status, code, message)
+
         if row["status"] != "approved" or asset is None:
-            raise ApiError(403, "REQUEST_NOT_APPROVED", "The person has not approved this request.")
+            refuse("REQUEST_NOT_APPROVED", 403, "The person has not approved this request.")
         if row["grant_status"] == "revoked":
-            raise ApiError(403, "GRANT_REVOKED", "The person has withdrawn this permission.")
+            refuse("GRANT_REVOKED", 403, "The person has withdrawn this permission.")
         if clock() >= row["expires_epoch"]:
-            raise ApiError(403, "GRANT_EXPIRED", "This permission has ended.")
-        cfrags = await internal.proxy_reencrypt(row["grant_id"], asset["capsule"])      # the proxy checks revoke and expiry again
-        ciphertext = await ipfs.cat(asset["cid"])
-        result = await internal.access_open({
-            "assetId": asset["id"], "field": row["field"], "capsule": asset["capsule"], "wrappedDek": asset["wrapped_dek"],
-            "iv": asset["iv"], "ownerPk": asset["owner_pk"], "verifyingPk": asset["verifying_pk"],
-            "ciphertext": base64.b64encode(ciphertext).decode(), "cfrags": cfrags})
+            refuse("GRANT_EXPIRED", 403, "This permission has ended.")
+        try:
+            cfrags = await internal.proxy_reencrypt(grant_id, asset["capsule"])      # the proxy checks revoke and expiry again
+            ciphertext = await ipfs.cat(asset["cid"])
+            result = await internal.access_open({
+                "assetId": asset["id"], "field": row["field"], "capsule": asset["capsule"], "wrappedDek": asset["wrapped_dek"],
+                "iv": asset["iv"], "ownerPk": asset["owner_pk"], "verifyingPk": asset["verifying_pk"],
+                "ciphertext": base64.b64encode(ciphertext).decode(), "cfrags": cfrags})
+        except ApiError as e:
+            record("ACCESS_DENIED", row=row, decision="deny", reason=e.code, grant_id=grant_id, asset_id=asset_id)
+            raise
+        # The record is written BEFORE the value leaves the gateway: no record, no data.
+        record("ACCESS_ALLOWED", row=row, decision="allow", reason="OK", grant_id=grant_id, asset_id=asset_id)
         return {"requestId": request_id, "field": result["field"], "value": result["value"]}
 
     # --------------------------------------------------------------- the person
     @router.get("/api/user/requests")
-    def user_requests(user: dict = Depends(auth.require_user)):
+    async def user_requests(user: dict = Depends(auth.require_user)):
+        await housekeeping()
         with connect() as conn:
             rows = conn.execute(BASE + "WHERE r.subject_id = ? ORDER BY r.created_at DESC, r.rowid DESC", (user["id"],)).fetchall()
         return {"requests": [show(r, for_org=False) for r in rows]}
@@ -183,16 +248,70 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             except ApiError:
                 pass
             raise ApiError(409, "CONFLICT", "This request has already been decided.")
+        record("GRANT_APPROVED", row=row, decision="allow", reason="APPROVED_BY_USER", grant_id=grant_id, asset_id=asset["id"])
         return {"requestId": request_id, "status": "approved", "grantId": grant_id, "expiresAt": expires}
 
     @router.post("/api/user/requests/{request_id}/deny")
     def deny(request_id: str, user: dict = Depends(auth.require_user)):
         with connect() as conn:
-            find(conn, request_id, "subject_id", user["id"])
+            row = find(conn, request_id, "subject_id", user["id"])
             changed = conn.execute("UPDATE requests SET status = 'denied', decided_at = ? WHERE id = ? AND status = 'pending'",
                                    (iso(clock()), request_id)).rowcount
         if changed != 1:
             raise ApiError(409, "CONFLICT", "This request has already been decided.")
+        record("ACCESS_DENIED", row=row, decision="deny", reason="USER_DENIED")
         return {"requestId": request_id, "status": "denied"}
 
-    return router
+    @router.post("/api/user/grants/{grant_id}/revoke")
+    async def revoke(grant_id: str, user: dict = Depends(auth.require_user)):
+        """Withdraw a permission. The gateway refuses from this moment on (it fails CLOSED even if the proxy is down),
+        and the proxy deletes the permission pieces and never accepts them again."""
+        with connect() as conn:
+            row = conn.execute(
+                "SELECT g.id AS grant_id, g.asset_id, g.status AS grant_status, g.proxy_revoked, r.* FROM grants g "
+                "JOIN requests r ON r.id = g.request_id WHERE g.id = ? AND r.subject_id = ?", (grant_id, user["id"])).fetchone()
+            if row is None:
+                raise ApiError(404, "NOT_FOUND", "Permission not found.")
+            first_time = conn.execute("UPDATE grants SET status = 'revoked', revoked_at = ?, proxy_revoked = 0 WHERE id = ? AND status = 'active'",
+                                      (iso(clock()), grant_id)).rowcount == 1
+        if first_time:
+            record("REVOKED", row=row, decision="n/a", reason="USER_REVOKED", grant_id=grant_id, asset_id=row["asset_id"])
+        try:
+            await internal.proxy_revoke(grant_id)
+            with connect() as conn:
+                conn.execute("UPDATE grants SET proxy_revoked = 1 WHERE id = ?", (grant_id,))
+            confirmed = True
+        except ApiError:
+            confirmed = False                          # finished later by housekeeping, as soon as the proxy is back
+        return {"grantId": grant_id, "status": "revoked", "proxyConfirmed": confirmed}
+
+    @router.get("/api/user/audit")
+    async def user_audit(user: dict = Depends(auth.require_user)):
+        """The person's own history, each event with a proof that it is in the log."""
+        await housekeeping()
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT i.seq, i.request_id, r.field, r.purpose, r.org_id FROM audit_index i "
+                "JOIN requests r ON r.id = i.request_id WHERE i.subject_id = ? ORDER BY i.seq", (user["id"],)).fetchall()
+        checkpoint, events = audit.events_with_proofs([r["seq"] for r in rows])
+        shown = []
+        for r, e in zip(rows, events):
+            shown.append({"seq": e["seq"], "ts": e["ts"], "type": e["type"], "decision": e["decision"], "reason": e["reason"],
+                          "orgName": ACCOUNTS_BY_ID[r["org_id"]]["name"], "field": r["field"], "purpose": r["purpose"],
+                          "requestId": r["request_id"], "grantId": e["grantId"], "leafHash": e["leafHash"], "proof": e["proof"]})
+        return {"checkpoint": checkpoint, "events": shown}
+
+    # --------------------------------------------------------------- the public face of the log
+    @router.get("/api/audit/checkpoint")
+    def checkpoint():
+        return audit.signed_checkpoint()
+
+    @router.get("/api/audit/public-key")
+    def audit_public_key():
+        return {"publicKey": audit.public_key_b64}
+
+    @router.get("/api/audit/consistency")
+    def consistency(oldSize: int = Query(ge=0)):
+        return audit.consistency_proof(oldSize)
+
+    return router, housekeeping

@@ -8,6 +8,7 @@ const LABELS = {
   access: "Access service (opens files in memory)",
   ipfs: "IPFS (stores encrypted files)",
   database: "Database",
+  audit: "Audit log (tamper-evident history)",
 };
 
 // Shows whether every part of the system is running. Refreshes every 5 seconds.

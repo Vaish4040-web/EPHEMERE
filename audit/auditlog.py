@@ -22,7 +22,10 @@ from datetime import datetime, timezone
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-import merkle
+try:                      # works both as part of the backend (audit.auditlog) and when run on its own inside audit/
+    from . import merkle
+except ImportError:
+    import merkle
 
 GENESIS_HASH = "0" * 64
 EVENT_TYPES = {

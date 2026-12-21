@@ -18,6 +18,9 @@ Every decision (allow, deny, grant, revoke) is written to a log. Our promise is 
 | `auditlog.py` | The log: rules for events, file storage, checkpoints, and stand-alone `verify_*` functions anyone can run |
 | `test_audit.py` | 29 checks |
 
+## Used by the gateway
+Since M4 the gateway writes every decision to this log (`from audit.auditlog import AuditLog`). The tests below still run on their own inside this folder.
+
 ## How to run (Windows)
 Python 3.11, same as the rest of the project. In the terminal, inside the `audit` folder:
 

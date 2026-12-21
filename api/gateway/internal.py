@@ -1,9 +1,18 @@
 """How the gateway talks to the proxy and the access service (the 'internal door': shared secret in a header).
 Their error codes are translated into answers that are safe and clear for a browser or a company."""
+import logging
+
 import httpx
 
 from api.common.config import Settings
 from api.common.errors import ApiError
+
+log = logging.getLogger("ephemere.gateway")
+if not log.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
 
 # internal code -> (status, public code, message)
 TRANSLATE = {
@@ -35,6 +44,9 @@ class InternalClient:
         if code == "NOT_FOUND" and missing is not None:
             raise missing
         status, public, message = TRANSLATE.get(code, GENERIC)
+        # The browser only sees the vague public message. The REAL reason is written to the gateway log (codes only, never data),
+        # so whoever runs the system can find out what went wrong.
+        log.warning("internal call %s %s was refused: internal code %s (HTTP %s)", method, httpx.URL(url).path, code, r.status_code)
         raise ApiError(status, public, message)
 
     async def access_public_key(self) -> str:

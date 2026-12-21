@@ -4,7 +4,9 @@ The real gateway, proxy and access service run together in this process with rea
 Run from the repo root:   python -m pytest -q
 """
 import base64
+import gc
 import sqlite3
+import time as _time
 import uuid
 
 import httpx
@@ -14,7 +16,7 @@ from umbral_pre import PublicKey
 
 from api.access.main import create_app as create_access
 from api.common.config import Settings
-from api.gateway.db import init_db
+from api.gateway.db import SCHEMA_VERSION, init_db
 from api.gateway.main import create_app as create_gateway
 from api.proxy.main import create_app as create_proxy
 from api.tests.helpers import FakeClock, FakeIpfs, Owner, PROFILE, PROFILE_BYTES, Router, b64
@@ -37,13 +39,27 @@ class System:
             self.settings.ipfs_api_port: httpx.MockTransport(self.ipfs.handler),
         })
         gateway = create_gateway(self.settings, httpx.AsyncClient(transport=self.router), clock=self.clock)
+        self.app = gateway
         self.c = TestClient(gateway)
 
     def restart_proxy(self):
         self.router.routes[self.settings.proxy_port] = httpx.ASGITransport(app=create_proxy(self.settings, clock=self.clock))
 
+    def proxy_direct(self):
+        """Talk to the proxy itself (same database), to check what it really holds."""
+        return TestClient(create_proxy(self.settings, clock=self.clock))
+
     def wipe_proxy(self):
-        self.proxy_db.unlink()
+        gc.collect()                        # release lingering SQLite connections (Windows file locks)
+        for attempt in range(5):
+            try:
+                self.proxy_db.unlink()
+                break
+            except PermissionError:
+                gc.collect()
+                _time.sleep(0.05)
+        else:
+            self.proxy_db.unlink()          # final attempt — let it raise if still locked
         self.restart_proxy()
 
 
@@ -375,5 +391,5 @@ def test_upgrading_from_m2_keeps_uploaded_files(tmp_path):
         assert conn.execute("SELECT id FROM assets").fetchall() == [("a1",)]
         cols = [r[1] for r in conn.execute("PRAGMA table_info(requests)")]
         grant_cols = [r[1] for r in conn.execute("PRAGMA table_info(grants)")]
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     assert "subject_id" in cols and "expires_epoch" in grant_cols
