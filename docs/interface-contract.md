@@ -1,4 +1,4 @@
-# EPHEMERE: Interface Contract (DRAFT v0.6)
+# EPHEMERE: Interface Contract (DRAFT v0.7)
 
 Status: **proposal for the team to review and freeze in week 1.** Change it only via PR, and update the version number.
 
@@ -97,6 +97,26 @@ Rules: send `Authorization: Bearer <token>`. Files are at most **5 MB**. The `la
 **Internal doors** (shared secret in `X-Internal-Secret`, never reachable from a browser): proxy `POST /internal/policies`, `POST /internal/reencrypt`, `DELETE /internal/policies/{grantId}`; access service `GET /internal/public-key`, `POST /internal/open`. The proxy keeps its pieces in `.data/proxy.db`, **including a blocklist of revoked kfrags**, so a restart can never bring back a revoked permission.
 
 New error codes: `PURPOSE_NOT_ALLOWED`, `BAD_KFRAG`, `KFRAG_REVOKED`, `REQUEST_NOT_APPROVED`, `GRANT_UNAVAILABLE` (the proxy lost it: approve again), `SERVICE_UNAVAILABLE`, `ACCESS_FAILED`, `FIELD_NOT_FOUND`.
+
+### M4: revoke, expiry and the audit log (built)
+| Method + path | Who | What |
+|---|---|---|
+| `POST /api/user/grants/{grantId}/revoke` | user | Withdraw a permission -> `{grantId, status:"revoked", proxyConfirmed}`. Idempotent. Only the owner can do it (`404` for anyone else, `403` for companies). |
+| `GET /api/user/audit` | user | The caller's own history: `{checkpoint, events:[{seq, ts, type, decision, reason, orgName, field, purpose, requestId, grantId, leafHash, proof}]}`. Every event carries an inclusion proof against the returned checkpoint. |
+| `GET /api/audit/checkpoint` | anyone | The latest **signed** checkpoint `{size, root, ts, sig}` |
+| `GET /api/audit/public-key` | anyone | The operator's Ed25519 public key (pin it the first time you see it) |
+| `GET /api/audit/consistency?oldSize=N` | anyone | Proof that the log with N events is an unchanged prefix of the current log |
+
+**Rules:**
+- **Revoke fails closed.** The gateway refuses from that moment even if the proxy is down (`proxyConfirmed:false`); the proxy deletes the pieces as soon as it is reachable again (finished by normal page refreshes). Revoked pieces can never be registered again (`KFRAG_REVOKED`).
+- **No record, no data.** Every decision is written to the audit log first. If it cannot be written, the decision is not carried out (`500 AUDIT_FAILED`) and no data is returned.
+- **Events written:** `REQUEST_CREATED` (`REQUEST_SENT`), `GRANT_APPROVED` (`APPROVED_BY_USER`), `ACCESS_ALLOWED` (`OK`), `ACCESS_DENIED` (`USER_DENIED`, `REQUEST_NOT_APPROVED`, `GRANT_REVOKED`, `GRANT_EXPIRED`, `GRANT_UNAVAILABLE`, or a technical code), `REVOKED` (`USER_REVOKED`), `EXPIRED` (`TIME_UP`, logged **once** when a permission runs out, and the proxy is told to forget its pieces).
+- The log holds IDs and codes only. Which person an event concerns is kept in a database index, so people see their own history and nobody else's.
+- `GET /api/assets` now also returns `ownerPk`, so a browser can tell which files its own keys can open.
+- Demo accounts `tester` (person) and `testco` (company) exist for the `demo/check_*.py` scripts, so they never touch Asha's or QuickDeliver's data.
+- The gateway **refuses to start** if the audit log file was tampered with.
+
+New error codes: `AUDIT_FAILED`.
 
 ## 2. Endpoints (REST, JSON), full plan
 

@@ -15,6 +15,9 @@ ACCOUNTS = {
     "ravi": {"id": "9c4e1d7a-2b63-4f08-8a15-6d3e7b9c0a21", "role": "user", "name": "Ravi"},
     "quickdeliver": {"id": "b7a6e5d4-c3b2-4a19-8f0e-1d2c3b4a5968", "role": "org", "name": "QuickDeliver"},
     "freshmart": {"id": "d1e2f3a4-b5c6-4d7e-8f90-a1b2c3d4e5f6", "role": "org", "name": "FreshMart"},
+    # used only by the demo/check_*.py scripts, so they never touch the demo people's and companies' own data
+    "tester": {"id": "e5f6a7b8-c9d0-4e1f-a2b3-c4d5e6f7a8b9", "role": "user", "name": "Tester"},
+    "testco": {"id": "f6a7b8c9-d0e1-4f2a-b3c4-d5e6f7a8b9c0", "role": "org", "name": "TestCo"},
 }
 ACCOUNTS_BY_ID = {a["id"]: a for a in ACCOUNTS.values()}
 

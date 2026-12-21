@@ -58,8 +58,8 @@ def login(name):
     return body["token"] if st == 200 else None
 
 
-asha, ravi, org = login("asha"), login("ravi"), login("quickdeliver")
-check("demo sign-in works for Asha, Ravi and QuickDeliver", all([asha, ravi, org]))
+asha, ravi, org = login("tester"), login("ravi"), login("testco")
+check("demo sign-in works for Tester, Ravi and TestCo", all([asha, ravi, org]))
 
 cipher = os.urandom(3000)
 asset_id = str(uuid.uuid4())
@@ -71,21 +71,21 @@ check("no token: refused", jcall("GET", f"{GATEWAY}/api/assets")[0] == 401)
 check("a company cannot upload", jcall("POST", f"{GATEWAY}/api/assets", payload, org)[0] == 403)
 
 st, up = jcall("POST", f"{GATEWAY}/api/assets", payload, asha)
-check("Asha uploads a file", st == 201 and str(up.get("cid", "")).startswith("baf"), str(up.get("cid", ""))[:30] + "...")
+check("Tester uploads a file", st == 201 and str(up.get("cid", "")).startswith("baf"), str(up.get("cid", ""))[:30] + "...")
 cid = up.get("cid", "")
 
 st, body = call("POST", f"{s.ipfs_url}/api/v0/cat?arg={cid}&timeout=10s")
 check("the real IPFS node holds exactly the bytes that were uploaded", st == 200 and body == cipher)
 
 st, listing = jcall("GET", f"{GATEWAY}/api/assets", token=asha)
-check("Asha sees the file in her list", st == 200 and any(a["assetId"] == asset_id for a in listing["assets"]))
+check("Tester sees the file in her list", st == 200 and any(a["assetId"] == asset_id for a in listing["assets"]))
 check("Ravi does not see it", asset_id not in [a["assetId"] for a in jcall("GET", f"{GATEWAY}/api/assets", token=ravi)[1]["assets"]])
 check("Ravi cannot fetch it (looks like it does not exist)", jcall("GET", f"{GATEWAY}/api/assets/{asset_id}", token=ravi)[0] == 404
       and call("GET", f"{GATEWAY}/api/assets/{asset_id}/ciphertext", token=ravi)[0] == 404)
 check("a company cannot fetch it", call("GET", f"{GATEWAY}/api/assets/{asset_id}/ciphertext", token=org)[0] == 403)
 
 st, back = call("GET", f"{GATEWAY}/api/assets/{asset_id}/ciphertext", token=asha)
-check("Asha downloads the same bytes back through the gateway", st == 200 and back == cipher)
+check("Tester downloads the same bytes back through the gateway", st == 200 and back == cipher)
 
 st, again = jcall("POST", f"{GATEWAY}/api/assets", payload, asha)
 check("uploading the same asset ID twice is refused", st == 409)

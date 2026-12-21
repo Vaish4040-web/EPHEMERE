@@ -21,7 +21,7 @@ At the top of the repo, with your virtual environment active:
 python -m pytest -q
 ```
 
-You should see **128 passed**. The tests were written before the code. They check, among other things, that the doors refuse missing or wrong secrets, that the access key is created once and reused, that the key is never shown in any answer, and that the gateway reports a broken service honestly.
+You should see **151 passed**. The tests were written before the code. They check, among other things, that the doors refuse missing or wrong secrets, that the access key is created once and reused, that the key is never shown in any answer, and that the gateway reports a broken service honestly.
 
 ## What the gateway can do now (M2)
 | Endpoint | What |
@@ -32,13 +32,15 @@ You should see **128 passed**. The tests were written before the code. They chec
 
 **M3 adds the story:** `GET /api/policy`, `GET /api/access-key`, `POST /api/org/requests`, `GET /api/org/requests`, `POST /api/org/requests/{id}/access`, `GET /api/user/requests`, `POST /api/user/requests/{id}/approve` and `/deny`. A company names a purpose and ONE field; the person approves in their browser; the company gets only that value.
 
+**M4 adds:** `POST /api/user/grants/{id}/revoke`, `GET /api/user/audit`, and the public audit endpoints (`/api/audit/checkpoint`, `/api/audit/public-key`, `/api/audit/consistency`). Every decision is written to `audit/` (a signed, chained log); no record means no data. Check it live with `python demo/check_m4.py`.
+
 Full details are in `docs/interface-contract.md` (section 2a). Check it live with `python demo/check_m2.py` and `python demo/check_m3.py` (add `--with-expiry` for a real 35-second expiry test).
 
 ## Folders
 | Folder | Contents |
 |---|---|
 | `common/` | Settings, the one error format, the internal-door check |
-| `gateway/` | `main.py` (builds the server), `auth.py` (demo sign-in), `assets.py` (files), `requests.py` (the policy engine: ask, approve, access), `internal.py` (talks to proxy and access service), `ipfs.py`, `db.py` (SQLite) |
+| `gateway/` | `main.py` (builds the server), `auth.py` (demo sign-in), `assets.py` (files), `requests.py` (the policy engine: ask, approve, access), `audit_service.py` (writes every decision to the audit log), `internal.py` (talks to proxy and access service), `ipfs.py`, `db.py` (SQLite) |
 | `proxy/` | `main.py` (the doors) and `store.py` (durable permission store) |
 | `access/` | `main.py` (opens a file in memory, returns one field) |
 | `common/` | Settings, the one error format, the internal-door check, `policy.py` (purposes and fields) |

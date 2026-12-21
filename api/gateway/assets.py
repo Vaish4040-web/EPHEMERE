@@ -102,11 +102,11 @@ def make_assets_router(db_path: Path, ipfs: IpfsClient, require_user) -> APIRout
     def list_assets(user: dict = Depends(require_user)):
         with connect() as conn:
             rows = conn.execute(
-                "SELECT id, label, cid, size_bytes, created_at FROM assets WHERE owner_id = ? ORDER BY created_at DESC, rowid DESC",
+                "SELECT id, label, cid, size_bytes, created_at, owner_pk FROM assets WHERE owner_id = ? ORDER BY created_at DESC, rowid DESC",
                 (user["id"],),
             ).fetchall()
         return {"assets": [{"assetId": r["id"], "label": r["label"], "cid": r["cid"],
-                            "sizeBytes": r["size_bytes"], "createdAt": r["created_at"]} for r in rows]}
+                            "sizeBytes": r["size_bytes"], "createdAt": r["created_at"], "ownerPk": r["owner_pk"]} for r in rows]}
 
     @router.get("/api/assets/{asset_id}")
     def get_asset(asset_id: str, user: dict = Depends(require_user)):

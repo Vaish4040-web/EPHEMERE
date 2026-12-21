@@ -2,7 +2,8 @@
 import { fromB64, toB64 } from "./bytes";
 import { getOwnerKeys } from "./keys";
 import { makeKfrags } from "./pre";
-import { apiJson } from "./session";
+import { ApiProblem, apiJson } from "./session";
+import { openFile } from "./vault";
 
 export const ORG_ACCOUNTS = [{ id: "quickdeliver", name: "QuickDeliver" }, { id: "freshmart", name: "FreshMart" }];
 
@@ -21,10 +22,24 @@ export const listUserRequests = async () => (await apiJson("/api/user/requests")
 export const denyRequest = (requestId) => apiJson(`/api/user/requests/${requestId}/deny`, { method: "POST" });
 
 // Approve: THIS browser makes the permission pieces (kfrags) for the access service. The secret key never leaves it.
-export async function approveRequest(requestId, assetId) {
+// Before it does, the browser opens the chosen file itself and checks that it really contains the field that was asked for,
+// so a person can never approve something that would give the company nothing.
+export async function approveRequest(request, assetId) {
+  const { text } = await openFile(assetId);          // also proves this browser's keys match the file
+  let doc = null;
+  try { doc = JSON.parse(text); } catch { /* not JSON */ }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc) || !(request.field in doc)) {
+    throw new ApiProblem(0, "FIELD_MISSING", `This file has no "${request.field}" field, so there would be nothing to share. Choose another file.`);
+  }
   const { U, owner } = await getOwnerKeys();
   const { publicKey } = await apiJson("/api/access-key");
   const accessPk = U.PublicKey.fromCompressedBytes(fromB64(publicKey));
   const kfrags = makeKfrags(U, owner, accessPk, 1, 1).map((k) => toB64(k.toBytes()));
-  return apiJson(`/api/user/requests/${requestId}/approve`, { method: "POST", body: JSON.stringify({ assetId, kfrags }) });
+  return apiJson(`/api/user/requests/${request.requestId}/approve`, { method: "POST", body: JSON.stringify({ assetId, kfrags }) });
 }
+
+// Withdraw a permission: the gateway refuses at once and the proxy deletes the permission pieces.
+export const revokeGrant = (grantId) => apiJson(`/api/user/grants/${grantId}/revoke`, { method: "POST" });
+
+// The person's own history, each event with a proof that it is in the audit log.
+export const getHistory = () => apiJson("/api/user/audit");

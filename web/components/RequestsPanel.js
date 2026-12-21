@@ -1,20 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { denyRequest, approveRequest, listUserRequests } from "../lib/requests";
+import { toB64 } from "../lib/bytes";
+import { getOwnerKeys } from "../lib/keys";
+import { approveRequest, denyRequest, listUserRequests, revokeGrant } from "../lib/requests";
 import { listFiles } from "../lib/vault";
 
 const FIELDS = { address: "address", name: "name", phone: "phone number", blood_group: "blood group" };
 const PURPOSES = { DELIVERY: "delivery", KYC: "an identity check", CONSULTATION: "a medical consultation" };
 const length = (s) => (s >= 3600 ? `${s / 3600} hour` : s >= 60 ? `${s / 60} minute${s >= 120 ? "s" : ""}` : `${s} seconds`);
 
-// Asha's inbox: who is asking for what, why and for how long. She decides, and chooses which file to use.
+// Asha's inbox: who is asking for what, why and for how long. She decides, chooses a file, and can withdraw a permission at any time.
 export default function RequestsPanel() {
   const [requests, setRequests] = useState([]);
   const [files, setFiles] = useState([]);
+  const [myPk, setMyPk] = useState(null);
   const [pick, setPick] = useState({});          // requestId -> assetId
   const [problems, setProblems] = useState({});
   const [busy, setBusy] = useState({});
+
+  useEffect(() => { getOwnerKeys().then((k) => setMyPk(toB64(k.owner.pk.toCompressedBytes()))).catch(() => {}); }, []);
 
   const refresh = useCallback(async () => {
     try { setRequests(await listUserRequests()); setFiles(await listFiles()); }
@@ -27,14 +32,20 @@ export default function RequestsPanel() {
     return () => clearInterval(t);
   }, [refresh]);
 
-  async function decide(id, action) {
+  // Only files made with THIS browser's keys can be shared from here.
+  const mine = myPk ? files.filter((f) => f.ownerPk === myPk) : [];
+  const hidden = files.length - mine.length;
+
+  async function act(request, action) {
+    const id = request.requestId;
     setBusy((b) => ({ ...b, [id]: true })); setProblems((p) => ({ ...p, [id]: "" }));
     try {
-      if (action === "approve") await approveRequest(id, pick[id] ?? files[0]?.assetId);
-      else await denyRequest(id);
+      if (action === "approve") await approveRequest(request, pick[id] ?? mine[0]?.assetId);
+      else if (action === "deny") await denyRequest(id);
+      else await revokeGrant(request.grantId);
       await refresh();
     } catch (e) {
-      setProblems((p) => ({ ...p, [id]: e.code === "BAD_KFRAG" ? `${e.message} Choose a file that was uploaded from this browser.` : e.message }));
+      setProblems((p) => ({ ...p, [id]: e.message }));
     } finally { setBusy((b) => ({ ...b, [id]: false })); }
   }
 
@@ -51,22 +62,30 @@ export default function RequestsPanel() {
           </div>
           {r.status === "pending" && (
             <>
-              {files.length === 0 && <p className="note">Upload a file first, so there is something to share from.</p>}
-              {files.length > 0 && (
+              {mine.length === 0 && <p className="note">Upload a file from this browser first, so there is something to share from.</p>}
+              {mine.length > 0 && (
                 <div className="btnrow">
                   <label className="field">Share from this file
-                    <select className="pick-file" value={pick[r.requestId] ?? files[0].assetId} onChange={(e) => setPick((p) => ({ ...p, [r.requestId]: e.target.value }))}>
-                      {files.map((f) => <option key={f.assetId} value={f.assetId}>{f.label}</option>)}
+                    <select className="pick-file" value={pick[r.requestId] ?? mine[0].assetId} onChange={(e) => setPick((p) => ({ ...p, [r.requestId]: e.target.value }))}>
+                      {mine.map((f) => <option key={f.assetId} value={f.assetId}>{f.label} ({new Date(f.createdAt).toLocaleTimeString()})</option>)}
                     </select>
                   </label>
-                  <button className="approve-btn" onClick={() => decide(r.requestId, "approve")} disabled={busy[r.requestId]}>Approve</button>
-                  <button className="secondary deny-btn" onClick={() => decide(r.requestId, "deny")} disabled={busy[r.requestId]}>Deny</button>
+                  <button className="approve-btn" onClick={() => act(r, "approve")} disabled={busy[r.requestId]}>Approve</button>
+                  <button className="secondary deny-btn" onClick={() => act(r, "deny")} disabled={busy[r.requestId]}>Deny</button>
                 </div>
               )}
+              {hidden > 0 && <p className="note hidden-note">{hidden} other file(s) were uploaded with different keys (another browser, or cleared browser data) and cannot be shared from here.</p>}
               <p className="note">{r.org} will only receive this one field, never the whole file, and only until the time is up.</p>
             </>
           )}
-          {r.status === "approved" && r.expiresAt && <p className="note">Allowed until {new Date(r.expiresAt * 1000).toLocaleTimeString()}.</p>}
+          {r.status === "approved" && (
+            <div className="btnrow">
+              <span className="note">Allowed until {new Date(r.expiresAt * 1000).toLocaleTimeString()}.</span>
+              <button className="danger revoke-btn" onClick={() => act(r, "revoke")} disabled={busy[r.requestId]}>Revoke now</button>
+            </div>
+          )}
+          {r.status === "revoked" && <p className="note">You withdrew this permission.</p>}
+          {r.status === "expired" && <p className="note">The time is up. The permission pieces were deleted.</p>}
           {problems[r.requestId] && <p className="err req-error">{problems[r.requestId]}</p>}
         </div>
       ))}
