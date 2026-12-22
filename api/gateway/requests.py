@@ -322,6 +322,7 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
         shown = []
         for r, e in zip(rows, events):
             shown.append({"seq": e["seq"], "ts": e["ts"], "type": e["type"], "decision": e["decision"], "reason": e["reason"],
+                          "orgId": e["orgId"], "assetId": e["assetId"], "prevHash": e["prevHash"],
                           "orgName": ACCOUNTS_BY_ID[r["org_id"]]["name"], "field": r["field"], "purpose": r["purpose"],
                           "requestId": r["request_id"], "grantId": e["grantId"], "leafHash": e["leafHash"], "proof": e["proof"]})
         return {"checkpoint": checkpoint, "events": shown}

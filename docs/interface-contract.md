@@ -1,4 +1,4 @@
-# EPHEMERE: Interface Contract (DRAFT v0.8)
+# EPHEMERE: Interface Contract (DRAFT v0.9)
 
 Status: **proposal for the team to review and freeze in week 1.** Change it only via PR, and update the version number.
 
@@ -110,7 +110,7 @@ New error codes: `PURPOSE_NOT_ALLOWED`, `BAD_KFRAG`, `KFRAG_REVOKED`, `REQUEST_N
 | Method + path | Who | What |
 |---|---|---|
 | `POST /api/user/grants/{grantId}/revoke` | user | Withdraw a permission -> `{grantId, status:"revoked", proxyConfirmed}`. Idempotent. Only the owner can do it (`404` for anyone else, `403` for companies). |
-| `GET /api/user/audit` | user | The caller's own history: `{checkpoint, events:[{seq, ts, type, decision, reason, orgName, field, purpose, requestId, grantId, leafHash, proof}]}`. Every event carries an inclusion proof against the returned checkpoint. |
+| `GET /api/user/audit` | user | The caller's own history: `{checkpoint, events:[{seq, ts, type, decision, reason, orgId, assetId, prevHash, orgName, field, purpose, requestId, grantId, leafHash, proof}]}`. Every event carries an inclusion proof against the returned checkpoint. |
 | `GET /api/audit/checkpoint` | anyone | The latest **signed** checkpoint `{size, root, ts, sig}` |
 | `GET /api/audit/public-key` | anyone | The operator's Ed25519 public key (pin it the first time you see it) |
 | `GET /api/audit/consistency?oldSize=N` | anyone | Proof that the log with N events is an unchanged prefix of the current log |
@@ -167,3 +167,7 @@ Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `GRANT_REVOKED`, `GRANT_EXPIRED`, `PROOF_
 3. Does the browser upload to IPFS directly, or through the backend? **Proposal: through the backend** (browser sends ciphertext, backend talks to Kubo), because Kubo's API gives full control of the node and must never be exposed. The browser always recomputes the CID of what it fetches (tested in `spikes/ipfs`). (B + D)
 4. Authentication for users and orgs: simple email+password with JWT for the MVP? (D + C)
 5. **Answered in M3:** kfrags are signed by the owner's signing key, and the proxy verifies them against the owner's key, the file's key and the access service's key. The browser never talks to the proxy: the gateway checks the person's session first, then forwards the pieces with the internal secret. Still open for the report: the gateway is trusted to pass them on honestly (it is the operator).
+
+### M6 browser verification
+
+The owner-only audit endpoint now includes the logged orgId, assetId and prevHash alongside the existing fields. These let the browser reproduce the original nine-field event body and check its inclusion in the signed root. No new endpoints, key material or database migration are required. See M6.md for the first-use trust model and the scope of each check.
