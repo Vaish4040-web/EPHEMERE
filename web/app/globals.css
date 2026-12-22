@@ -52,3 +52,13 @@ label.field select { margin-top:4px; color: var(--text); }
 .histrow { border-top:1px solid var(--line); padding:10px 0; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
 .histrow:first-of-type { border-top:0; }
 button.danger { background: transparent; color: var(--bad); border:1px solid var(--bad); }
+
+#history-card .filehead { align-items: center; }
+#verify-history { color: #091b30; background: #94c4ff; }
+#verification-result .ok, #verification-result .err {
+  border-left: 3px solid var(--ok); padding: 10px 12px; color: var(--text);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+}
+#verification-result .err { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+#checkpoint-note { margin: 12px 0; font-size: 14px; }
+#checkpoint-note summary { cursor: pointer; color: var(--accent); }
