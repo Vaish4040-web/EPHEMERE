@@ -16,6 +16,7 @@ export default function RequestsPanel() {
   const [files, setFiles] = useState([]);
   const [myPk, setMyPk] = useState(null);
   const [pick, setPick] = useState({});          // requestId -> assetId
+  const [credentials, setCredentials] = useState({});
   const [problems, setProblems] = useState({});
   const [busy, setBusy] = useState({});
 
@@ -40,7 +41,7 @@ export default function RequestsPanel() {
     const id = request.requestId;
     setBusy((b) => ({ ...b, [id]: true })); setProblems((p) => ({ ...p, [id]: "" }));
     try {
-      if (action === "approve") await approveRequest(request, pick[id] ?? mine[0]?.assetId);
+      if (action === "approve") await approveRequest(request, pick[id] ?? mine[0]?.assetId, credentials[id]);
       else if (action === "deny") await denyRequest(id);
       else await revokeGrant(request.grantId);
       await refresh();
@@ -62,6 +63,16 @@ export default function RequestsPanel() {
           </div>
           {r.status === "pending" && (
             <>
+              {r.needsAgeProof && (
+                <label className="field">18+ proof required · Simulated credential
+                  <select value={credentials[r.requestId] ?? "adult"} disabled={busy[r.requestId]}
+                    onChange={(e) => setCredentials((prev) => ({ ...prev, [r.requestId]: e.target.value }))}>
+                    <option value="adult">Demo adult</option>
+                    <option value="minor">Demo minor (15 years old)</option>
+                  </select>
+                  <span className="note">Your browser proves eligibility. Your birth date stays here.</span>
+                </label>
+              )}
               {mine.length === 0 && <p className="note">Upload a file from this browser first, so there is something to share from.</p>}
               {mine.length > 0 && (
                 <div className="btnrow">
@@ -70,7 +81,7 @@ export default function RequestsPanel() {
                       {mine.map((f) => <option key={f.assetId} value={f.assetId}>{f.label} ({new Date(f.createdAt).toLocaleTimeString()})</option>)}
                     </select>
                   </label>
-                  <button className="approve-btn" onClick={() => act(r, "approve")} disabled={busy[r.requestId]}>Approve</button>
+                  <button className="approve-btn" onClick={() => act(r, "approve")} disabled={busy[r.requestId]}>{r.needsAgeProof ? (busy[r.requestId] ? "Working…" : "Prove 18+ and approve") : "Approve"}</button>
                   <button className="secondary deny-btn" onClick={() => act(r, "deny")} disabled={busy[r.requestId]}>Deny</button>
                 </div>
               )}

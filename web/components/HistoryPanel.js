@@ -12,6 +12,8 @@ const REASONS = {
 function sentence(e) {
   const f = FIELDS[e.field] ?? e.field;
   switch (e.type) {
+    case "ZK_VERIFIED": return `18+ proof verified for ${e.orgName}`;
+    case "ZK_FAILED": return `18+ proof was not accepted for ${e.orgName}`;
     case "REQUEST_CREATED": return `${e.orgName} asked for your ${f}`;
     case "GRANT_APPROVED": return `You approved ${e.orgName}'s request for your ${f}`;
     case "ACCESS_ALLOWED": return `${e.orgName} received your ${f}`;

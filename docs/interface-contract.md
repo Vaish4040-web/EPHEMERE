@@ -1,4 +1,4 @@
-# EPHEMERE: Interface Contract (DRAFT v0.7)
+# EPHEMERE: Interface Contract (DRAFT v0.8)
 
 Status: **proposal for the team to review and freeze in week 1.** Change it only via PR, and update the version number.
 
@@ -80,6 +80,14 @@ Users, auditors or a public page should **store checkpoints themselves**. Tamper
 
 Rules: send `Authorization: Bearer <token>`. Files are at most **5 MB**. The `label` is stored **unencrypted** (letters, digits, space and `._()-`, 1 to 40 characters), so it must never hold personal details. `assetId` is a lower-case UUIDv4. `iv` is exactly 12 bytes, public keys exactly 33 bytes. Someone else's file looks like it does not exist (`404`), a company asking for user-only endpoints gets `403`. If IPFS is down, nothing is recorded and the answer is `502 STORAGE_UNAVAILABLE`. **The browser recomputes the CID of every file it fetches and refuses mismatches.**
 
+### M5 draft · age-restricted delivery
+
+- `POST /api/org/requests` accepts the optional boolean `needsAgeProof` (default false, true only for DELIVERY). The server stores the flag, a fresh decimal nonce and the UTC cutoff day. The demo relies on the company to declare restricted orders.
+- `GET /api/user/requests` supplies the owner with a Challenge for each pending restricted request. A null issuer key means setup is unavailable. Company responses omit the challenge. The current demo issuer comes from the server's local public-key file.
+- `POST /api/user/requests/{id}/approve` takes `{assetId, kfrags, ageProof}` for restricted requests. The ageProof is the ProofBundle from section 1.3. Approval and proof submission use one endpoint. No credential, date of birth, salt or signature belongs in this payload.
+- The gateway checks the request ID and four signals before invoking snarkjs. Errors include PROOF_REQUIRED, SIGNALS_MISMATCH and PROOF_INVALID (403) or PROOF_UNAVAILABLE (503). ZK_FAILED records a rejected verification attempt. Local failures to generate a proof never reach the gateway. ZK_VERIFIED records successful verification before delegation. Successful approval consumes the nonce in the existing conditional update. A decided request returns CONFLICT (409).
+- The company still receives just the requested field. Both example credentials are public synthetic data. This demo verifies possession of a sample credential and does not establish the account owner's real age.
+
 ### M3: requests, approval and access (built)
 | Method + path | Who | What |
 |---|---|---|
@@ -131,7 +139,6 @@ New error codes: `AUDIT_FAILED`.
 | Method + path | Purpose |
 |---|---|
 | `GET /user/requests` | Pending requests for this user, including the Challenge |
-| `POST /user/requests/{id}/proof` | Submit ProofBundle (when an attribute proof is required) |
 | `POST /user/requests/{id}/approve` | Approve; body carries kfrags: `{kfrags: ["<b64>"], threshold: {m,n}}`. **The middleware checks the user's session, then forwards the kfrags to `POST /proxy/policies`. The browser never calls the proxy directly.** |
 | `POST /user/requests/{id}/deny` | Deny |
 | `POST /user/grants/{grantId}/revoke` | Revoke: proxy deletes kfrags, status → `revoked` |
@@ -155,7 +162,7 @@ New error codes: `AUDIT_FAILED`.
 Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `GRANT_REVOKED`, `GRANT_EXPIRED`, `PROOF_INVALID`, `SIGNALS_MISMATCH`, `NONCE_REUSED`, `NOT_FOUND`, `BAD_REQUEST`, `CONFLICT`, `FILE_TOO_LARGE`, `STORAGE_UNAVAILABLE`.
 
 ## 4. Open questions (decide this week)
-1. How does FastAPI verify Groth16 proofs: Node subprocess calling snarkjs, or a Python verifier? (A + C)
+1. M5 uses a Node subprocess with snarkjs. See the M5 section above.
 2. Where are wrapped DEKs and metadata stored for the MVP: SQLite or Postgres? (C + D)
 3. Does the browser upload to IPFS directly, or through the backend? **Proposal: through the backend** (browser sends ciphertext, backend talks to Kubo), because Kubo's API gives full control of the node and must never be exposed. The browser always recomputes the CID of what it fetches (tested in `spikes/ipfs`). (B + D)
 4. Authentication for users and orgs: simple email+password with JWT for the MVP? (D + C)
