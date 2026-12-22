@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import sqlite3
+from contextlib import closing
 import threading
 from pathlib import Path
 
@@ -42,7 +43,7 @@ class Audit:
         try:
             with self._lock:
                 event = self.log.append(type=type, org_id=org_id, decision=decision, reason=reason, grant_id=grant_id, asset_id=asset_id)
-                with sqlite3.connect(self.db_path) as conn:
+                with closing(sqlite3.connect(self.db_path)) as conn, conn:
                     conn.execute("INSERT INTO audit_index (seq, subject_id, org_id, request_id) VALUES (?,?,?,?)",
                                  (event["seq"], subject_id, org_id, request_id))
             return event

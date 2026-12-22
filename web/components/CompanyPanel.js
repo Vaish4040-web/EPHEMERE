@@ -10,6 +10,7 @@ const DURATIONS = [[30, "30 seconds"], [60, "1 minute"], [600, "10 minutes"], [3
 export default function CompanyPanel() {
   const [account, setAccount] = useState("quickdeliver");
   const [policy, setPolicy] = useState(null);
+  const [restricted, setRestricted] = useState(false);
   const [form, setForm] = useState({ subject: "asha", field: "address", purpose: "DELIVERY", durationSec: 600 });
   const [requests, setRequests] = useState([]);
   const [results, setResults] = useState({});   // requestId -> {value} or {error}
@@ -30,7 +31,7 @@ export default function CompanyPanel() {
 
   async function send() {
     setBusy(true); setError("");
-    try { await askForData(account, form); await refresh(); }
+    try { await askForData(account, { ...form, needsAgeProof: form.purpose === "DELIVERY" && restricted }); await refresh(); }
     catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -79,6 +80,13 @@ export default function CompanyPanel() {
             </select>
           </label>
         </div>
+        {form.purpose === "DELIVERY" && (
+          <label className="note" style={{ display: "flex", alignItems: "center", gap: 10, margin: "16px 0" }}>
+            <input type="checkbox" id="require-age" style={{ width: "auto" }}
+              checked={restricted} onChange={(e) => setRestricted(e.target.checked)} />
+            Age-restricted delivery · Require proof of 18+ without collecting a birth date
+          </label>
+        )}
         <div className="btnrow"><button id="send-request" onClick={send} disabled={busy || !policy}>Send request</button></div>
         <p className="note">Each purpose only allows certain fields (for example delivery allows address, name and phone). Try asking for something it does not allow.</p>
         {error && <p className="err" id="org-error">{error}</p>}
@@ -92,7 +100,7 @@ export default function CompanyPanel() {
           return (
             <div className="reqrow org-request" key={r.requestId} data-status={r.status} data-request={r.requestId}>
               <div>
-                {FIELDS[r.field] ?? r.field} of <strong>{r.subject}</strong>, for {label(r.purpose)}
+                {FIELDS[r.field] ?? r.field} of <strong>{r.subject}</strong>, for {label(r.purpose)}{r.needsAgeProof && " · 18+ required"}
                 <span className={`pill ${r.status}`}>{r.status}</span>
               </div>
               <div className="mono">{r.durationSec >= 60 ? `${r.durationSec / 60} min` : `${r.durationSec} s`} requested</div>

@@ -39,3 +39,7 @@ const now = new Date();
 writeFileSync(join(out, "credential.json"), JSON.stringify(credential(day(2000, 5, 15)), null, 2));
 writeFileSync(join(out, "credential_minor.json"), JSON.stringify(credential(day(now.getUTCFullYear() - 15, 0, 1)), null, 2));
 console.log(`Wrote proof files and test credentials to ${out}`);
+// Only the public issuer coordinates are needed by the gateway.
+writeFileSync("keys/issuer_public.json", JSON.stringify({
+  Ax: F.toObject(issuerPub[0]).toString(), Ay: F.toObject(issuerPub[1]).toString(),
+}));

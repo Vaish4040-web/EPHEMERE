@@ -6,15 +6,18 @@ a person can revoke a permission, and permissions that run out are logged once a
 import base64
 import binascii
 import sqlite3
+from contextlib import closing, contextmanager
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.common.errors import ApiError
 from api.common.policy import FIELDS, MAX_DURATION_SEC, MIN_DURATION_SEC, PURPOSES, purpose_allows
+from api.gateway import age
 from api.gateway.audit_service import Audit
 from api.gateway.auth import ACCOUNTS, ACCOUNTS_BY_ID, AuthKit
 from api.gateway.internal import InternalClient
@@ -26,6 +29,7 @@ iso = lambda t: datetime.fromtimestamp(t, tz=timezone.utc).strftime("%Y-%m-%dT%H
 
 class RequestIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    needsAgeProof: bool = Field(default=False, strict=True)
     subject: str = Field(min_length=1, max_length=40)
     field: str
     purpose: str
@@ -48,6 +52,7 @@ class RequestIn(BaseModel):
 
 class ApproveIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    ageProof: age.Bundle | None = None
     assetId: str = Field(pattern=UUID4)
     kfrags: list[str] = Field(min_length=1, max_length=16)
 
@@ -69,10 +74,12 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
     revocation the proxy has not confirmed yet. Pages refresh often, so this happens by itself."""
     router = APIRouter()
 
+    @contextmanager
     def connect():
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+        # Finish the transaction first, then release the SQLite file handle.
+        with closing(sqlite3.connect(db_path)) as conn, conn:
+            conn.row_factory = sqlite3.Row
+            yield conn
 
     BASE = ("SELECT r.*, g.id AS grant_id, g.status AS grant_status, g.expires_epoch AS expires_epoch "
             "FROM requests r LEFT JOIN grants g ON g.request_id = r.id ")
@@ -91,6 +98,10 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
         out = {"requestId": row["id"], "field": row["field"], "purpose": row["purpose"],
                "durationSec": row["duration_sec"], "status": status_of(row), "createdAt": row["created_at"],
                "expiresAt": row["expires_epoch"], "grantId": row["grant_id"], "assetId": row["asset_id"]}
+        if row["needs_age_proof"]:
+            out["needsAgeProof"] = True
+            if not for_org and row["status"] == "pending":
+                out["challenge"] = age.challenge(row)
         if for_org:
             out["subject"] = ACCOUNTS_BY_ID[row["subject_id"]]["name"]
             out.pop("assetId")                         # a company never learns which file was used
@@ -165,11 +176,15 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             raise ApiError(404, "NOT_FOUND", "No such person.")
         if not purpose_allows(body.purpose, body.field):
             raise ApiError(422, "PURPOSE_NOT_ALLOWED", "That purpose does not allow asking for that field.")
+        if body.needsAgeProof and body.purpose != "DELIVERY":
+            raise ApiError(422, "PURPOSE_NOT_ALLOWED", "Only delivery supports the demo age check.")
         request_id = str(uuid.uuid4())
+        nonce, cutoff = age.issue(clock()) if body.needsAgeProof else (None, None)
         with connect() as conn:
-            conn.execute("INSERT INTO requests (id, org_id, subject_id, field, purpose, duration_sec, status, created_at)"
-                         " VALUES (?,?,?,?,?,?, 'pending', ?)",
-                         (request_id, org["id"], person["id"], body.field, body.purpose, body.durationSec, iso(clock())))
+            conn.execute("INSERT INTO requests (id, org_id, subject_id, field, purpose, duration_sec, status, created_at,"
+                         " needs_age_proof, nonce, cutoff_day) VALUES (?,?,?,?,?,?, 'pending', ?,?,?,?)",
+                         (request_id, org["id"], person["id"], body.field, body.purpose, body.durationSec,
+                          iso(clock()), body.needsAgeProof, nonce, cutoff))
         audit.record(type="REQUEST_CREATED", org_id=org["id"], decision="n/a", reason="REQUEST_SENT",
                      subject_id=person["id"], request_id=request_id)
         return {"requestId": request_id, "status": "pending"}
@@ -227,6 +242,16 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             row = find(conn, request_id, "subject_id", user["id"])
             if row["status"] != "pending":
                 raise ApiError(409, "CONFLICT", "This request has already been decided.")
+        if row["needs_age_proof"]:
+            try:
+                await run_in_threadpool(age.verify, row, body.ageProof)
+            except ApiError as exc:
+                record("ZK_FAILED", row=row, decision="deny", reason=exc.code)
+                raise
+            record("ZK_VERIFIED", row=row, decision="allow", reason="AGE_VERIFIED")
+        elif body.ageProof is not None:
+            raise ApiError(422, "BAD_REQUEST", "This request does not require an age proof.")
+        with connect() as conn:
             asset = conn.execute("SELECT * FROM assets WHERE id = ? AND owner_id = ?", (body.assetId, user["id"])).fetchone()
             if asset is None:
                 raise ApiError(404, "NOT_FOUND", "File not found.")
@@ -236,7 +261,7 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
         await internal.proxy_store(grant_id, body.kfrags, expires, asset["owner_pk"], asset["verifying_pk"], delegate_pk)
         try:
             with connect() as conn:
-                changed = conn.execute("UPDATE requests SET status = 'approved', asset_id = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
+                changed = conn.execute("UPDATE requests SET status = 'approved', nonce = NULL, asset_id = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
                                        (asset["id"], iso(clock()), request_id)).rowcount
                 if changed != 1:
                     raise sqlite3.IntegrityError("already decided")
