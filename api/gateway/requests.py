@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from api.common.errors import ApiError
 from api.common.policy import FIELDS, MAX_DURATION_SEC, MIN_DURATION_SEC, PURPOSES, purpose_allows
 from api.gateway import age
+from api.gateway.checkout import SHOP_ID, SHOP_NAME, TERMS, checkout_router
 from api.gateway.audit_service import Audit
 from api.gateway.auth import ACCOUNTS, ACCOUNTS_BY_ID, AuthKit
 from api.gateway.internal import InternalClient
@@ -69,7 +70,7 @@ class ApproveIn(BaseModel):
         return v
 
 
-def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClient, auth: AuthKit, clock, audit: Audit):
+def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClient, auth: AuthKit, clock, audit: Audit, shop_key=None):
     """Returns the router and `housekeeping`, a function that logs permissions whose time is up and finishes any
     revocation the proxy has not confirmed yet. Pages refresh often, so this happens by itself."""
     router = APIRouter()
@@ -82,6 +83,8 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             yield conn
 
     def label(row, kind):
+        if row[kind + "_id"] == SHOP_ID:
+            return SHOP_NAME
         demo = ACCOUNTS_BY_ID.get(row[kind + "_id"])
         return demo["name"] if demo else row[kind + "_label"]
 
@@ -185,6 +188,9 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
                                       (body.subject,)).fetchone()
         if person is None or person["role"] != "user":
             raise ApiError(404, "NOT_FOUND", "No such person.")
+        return create_request(body, org, person)
+
+    def create_request(body, org, person):
         if not purpose_allows(body.purpose, body.field):
             raise ApiError(422, "PURPOSE_NOT_ALLOWED", "That purpose does not allow asking for that field.")
         if body.needsAgeProof and body.purpose != "DELIVERY":
@@ -350,5 +356,18 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
     @router.get("/api/audit/consistency")
     def consistency(oldSize: int = Query(ge=0)):
         return audit.consistency_proof(oldSize)
+
+    if shop_key:
+        def checkout_request(user):
+            terms = RequestIn(subject="checkout", field=TERMS["field"], purpose=TERMS["purpose"],
+                              durationSec=TERMS["durationSec"])
+            return create_request(terms, {"id": SHOP_ID}, user)["requestId"]
+
+        def checkout_status(request_id, user):
+            with connect() as conn:
+                return status_of(find(conn, request_id, "subject_id", user["id"]))
+
+        router.include_router(checkout_router(shop_key, clock, auth.require_user,
+                                              checkout_request, checkout_status, access))
 
     return router, housekeeping

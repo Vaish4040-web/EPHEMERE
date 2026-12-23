@@ -115,6 +115,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-web", action="store_true")
     ap.add_argument("--prod-web", action="store_true")
+    ap.add_argument("--shop", action="store_true", help="Also run the local sample checkout on port 3100")
     args = ap.parse_args()
 
     ensure_env_file()
@@ -135,10 +136,20 @@ def main():
     subprocess.run([ipfs, "config", "Addresses.Gateway", "/ip4/127.0.0.1/tcp/0"], env=ipfs_env, check=True)
     start("ipfs", [ipfs, "daemon", "--offline"], REPO, ipfs_env, log_dir)
 
+    shop_key = secrets.token_urlsafe(32)
+    if args.shop:
+        # Pass the shop only its own credential, never the EPHEMERE internal secret.
+        shop_env = {k: v for k, v in env.items() if k.upper() in {
+            "PATH", "SYSTEMROOT", "WINDIR", "HOME", "USERPROFILE", "TEMP", "TMP", "PYTHONUNBUFFERED"}}
+        shop_env.update(EPHEMERE_SHOP_KEY=shop_key, WEB_PORT=str(s.web_port), GATEWAY_PORT=str(s.gateway_port))
+        start("shop", [sys.executable, "-m", "uvicorn", "shop.main:app", "--host", "127.0.0.1",
+                       "--port", "3100"], REPO, shop_env, log_dir)
+
     # ---- the three small servers ----
     for name, port in (("proxy", s.proxy_port), ("access", s.access_port), ("gateway", s.gateway_port)):
         start(name, [sys.executable, "-m", "uvicorn", f"api.{name}.main:create_app", "--factory",
-                     "--host", "127.0.0.1", "--port", str(port)], REPO, env, log_dir)
+                     "--host", "127.0.0.1", "--port", str(port)], REPO,
+              {**env, "EPHEMERE_SHOP_KEY": shop_key} if args.shop and name == "gateway" else env, log_dir)
 
     # ---- the web app ----
     web_url = f"http://localhost:{s.web_port}"
@@ -149,7 +160,7 @@ def main():
             stop_all()
             sys.exit(1)
         web_env = {**env, "GATEWAY_URL": f"http://127.0.0.1:{s.gateway_port}"}
-        cmd = [npm, "run", "start" if args.prod_web else "dev", "--", "-p", str(s.web_port)]
+        cmd = [npm, "run", "start" if args.prod_web else "dev", "--", "-H", "127.0.0.1", "-p", str(s.web_port)]
         start("web", cmd, REPO / "web", web_env, log_dir)
 
     # ---- wait until everything answers ----
@@ -157,6 +168,8 @@ def main():
               ("proxy", f"http://127.0.0.1:{s.proxy_port}/health", "GET"),
               ("access service", f"http://127.0.0.1:{s.access_port}/health", "GET"),
               ("gateway", f"http://127.0.0.1:{s.gateway_port}/health", "GET")]
+    if args.shop:
+        checks.append(("shop", "http://127.0.0.1:3100/", "GET"))
     if not args.no_web:
         checks.append(("web app", f"{web_url}/vault", "GET"))
     say("Starting everything...")
@@ -180,6 +193,8 @@ def main():
     if not args.no_web:
         say(f"  Company page       {web_url}/company")
         say(f"  Browser self-test  {web_url}/lab")
+    if args.shop:
+        say("  Sample shop        http://127.0.0.1:3100/")
     say(f"  Gateway status     http://127.0.0.1:{s.gateway_port}/api/status")
     say(f"  Logs               {log_dir}")
     say("\nPress Ctrl+C to stop everything.")

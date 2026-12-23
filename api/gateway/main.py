@@ -1,5 +1,6 @@
 """GATEWAY: the only service the browser pages talk to.
 M1: status. M2: files. M3: requests, approvals and access. M4: revoke, expiry and the audit log."""
+import os
 import time
 from contextlib import asynccontextmanager
 
@@ -40,7 +41,8 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     app.include_router(make_assets_router(db_path, ipfs, auth.require_user))
     audit = Audit(settings.data_dir, db_path, clock)      # refuses to start if the log file was tampered with
     app.state.audit = audit
-    requests_router, _housekeeping = make_requests_router(db_path, ipfs, InternalClient(http, settings), auth, clock, audit)
+    requests_router, _housekeeping = make_requests_router(db_path, ipfs, InternalClient(http, settings), auth, clock, audit,
+                                                            os.environ.get("EPHEMERE_SHOP_KEY"))
     app.include_router(requests_router)
 
     async def check_internal(name: str, url: str) -> dict:

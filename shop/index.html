@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fieldnote · Checkout</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ef;color:#243931;font:16px/1.5 system-ui,sans-serif}
+header,main,footer{max-width:940px;margin:auto;padding:22px}
+header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{border-bottom:1px solid #d9dbcf}header strong{font: bold 29px Georgia,serif;letter-spacing:-1.6px}
+small,footer{color:#63685f;font-size:13px}
+h1{font:normal clamp(38px,5vw,54px) Georgia,serif;letter-spacing:-2px;margin:26px 0}
+.grid{display:grid;grid-template-columns:1fr 1.08fr;gap:22px}
+article{background:#fffefa;border:1px solid #e1dfd6;border-radius:20px;padding:26px;min-width:0}
+figure{margin:0 0 22px;background:#e8e9de;border-radius:12px;text-align:center}
+svg{max-width:100%;display:block;margin:auto}
+.line{margin:10px 0}.total{border-top:1px solid #dfdfd2;margin:17px 0 0;padding-top:15px}
+h2{font-size:22px;letter-spacing:-.7px;margin:8px 0}p{color:#576159;line-height:1.6}
+.tag{color:#975426;font-weight:750;letter-spacing:2px;font-size:11px}
+button,a{font:600 15px system-ui;border:0;background:#184e40;color:white;display:block;width:100%;padding:15px;border-radius:10px;cursor:pointer;text-align:center;text-decoration:none;margin:22px 0 12px}
+button:hover,a:hover{background:#0d382b}
+output{display:block;overflow-wrap:anywhere;background:#ecf3e9;padding:16px;border-radius:12px}
+[hidden]{display:none!important}
+@media(max-width:700px){.grid{grid-template-columns:1fr}svg{height:148px}h1{margin:0 0 20px}article{padding:18px}header small{max-width:130px;text-align:right}}
+</style></head>
+<body>
+<header><strong>Fieldnote.</strong><small>Sample store · No payment</small></header>
+<main>
+<h1>Checkout</h1>
+<div class="grid">
+<article>
+<figure>
+<svg width="300" height="215" viewBox="0 0 300 215" role="img" aria-label="Illustration of a moss green canvas tote with a stitched leaf">
+<ellipse cx="150" cy="194" rx="92" ry="8" fill="#d2d4c4"/>
+<path d="M113 82 C112 -3 187 -3 187 82" stroke="#385446" stroke-width="11" fill="none"/>
+<path d="M69 65 L231 65 220 187 Q150 203 80 187Z" fill="#46654e"/>
+<path d="M69 65L79 187 94 173 92 65M231 65L220 187 207 173 209 65" fill="#324e3b"/>
+<path d="M91 76H208M97 179Q150 189 203 179" stroke="#b7c6a4" stroke-dasharray="3 3" fill="none"/>
+<path d="M111 90 C111 -6 189 -6 189 90" stroke="#668067" stroke-width="10" fill="none"/>
+<g fill="#f8ebcc"><path d="M151 143Q128 118 171 100Q185 133 151 143M145 148Q113 145 121 119Q149 126 145 148"/>
+<path d="M140 161L162 120" stroke="#f8ebcc" stroke-width="3"/></g>
+</svg></figure>
+<div class="line"><strong>Everyday canvas tote</strong><span>₹799</span></div>
+<small>Moss green · Qty 1</small>
+<div class="line"><span>Delivery</span><span>Free</span></div>
+<div class="line total"><strong>Total</strong><strong>₹799</strong></div>
+</article>
+<article>
+<span class="tag">SHIPPING</span>
+<h2 id="title">Delivery address</h2>
+<p id="info" aria-live="polite">Share just your address from your personal vault. You’ll review this request in EPHEMERE before anything is shared.</p>
+<output hidden id="address"></output>
+<form method="post" action="/begin" id="start">
+<button>Share via EPHEMERE →</button>
+<small>Address only · Delivery · 10 minutes</small>
+</form>
+<a hidden href="/" id="again">Start another checkout</a>
+</article>
+</div>
+</main>
+<footer>Local demonstration. Use a sample profile. No order will be placed.</footer>
+<script>
+async function finish(){
+ const el=id=>document.getElementById(id);
+ const [ticket,receipt]=location.hash.slice(1).split(".");
+ history.replaceState(null,"","/return");
+ el("start").hidden=true;
+ el("title").textContent="Checking your decision…";
+ el("info").textContent="";
+ try{
+   if(!ticket || !receipt) throw Error();
+   const response=await fetch("/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket,receipt})});
+   if(!response.ok) throw Error();
+   const data=await response.json();
+   if(data.status==="approved"){
+     el("title").textContent="Address received";
+     el("info").textContent="Your sample order is ready for review. No payment was taken.";
+     el("address").textContent=data.address;
+     el("address").hidden=false;
+   }else{
+     el("title").textContent="Sharing declined";
+     el("info").textContent="No address was shared with Fieldnote.";
+   }
+ }catch{
+   el("title").textContent="Checkout unavailable";
+   el("info").textContent="This checkout may have ended. Start again in the original browser window.";
+ }
+ el("again").hidden=false;
+}
+if(location.pathname==="/return") finish();
+window.addEventListener("pageshow", e=>{if(e.persisted) location.reload()});
+</script>
+</body></html>
