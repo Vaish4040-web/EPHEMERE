@@ -7,11 +7,11 @@ const FIELDS = { address: "address", name: "name", phone: "phone number", blood_
 const DURATIONS = [[30, "30 seconds"], [60, "1 minute"], [600, "10 minutes"], [3600, "1 hour"]];
 
 // The company's side: ask for ONE field for a stated purpose, then collect it once the person has approved.
-export default function CompanyPanel() {
-  const [account, setAccount] = useState("quickdeliver");
+export default function CompanyPanel({ demo }) {
+  const [account, setAccount] = useState(demo ? "quickdeliver" : null);
   const [policy, setPolicy] = useState(null);
   const [restricted, setRestricted] = useState(false);
-  const [form, setForm] = useState({ subject: "asha", field: "address", purpose: "DELIVERY", durationSec: 600 });
+  const [form, setForm] = useState({ subject: demo ? "asha" : "", field: "address", purpose: "DELIVERY", durationSec: 600 });
   const [requests, setRequests] = useState([]);
   const [results, setResults] = useState({});   // requestId -> {value} or {error}
   const [error, setError] = useState("");
@@ -47,23 +47,26 @@ export default function CompanyPanel() {
 
   return (
     <>
-      <div className="card">
+      {demo && <div className="card">
         <label className="field">Signed in as (demo account)
           <select id="account" value={account} onChange={(e) => setAccount(e.target.value)}>
             {ORG_ACCOUNTS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
-      </div>
+      </div>}
 
       <div className="card" id="ask-card">
         <strong>Ask for data</strong>
-        <p className="note">Name the person, ONE field, a purpose and how long you need it. The person decides. You will only ever receive that one field.</p>
+        <p className="note">Choose one field and explain why you need it. The person decides whether to share it.</p>
         <div className="grid2">
-          <label className="field">Person
+          {demo ? <label className="field">Person
             <select id="f-subject" value={form.subject} onChange={set("subject")}>
               <option value="asha">Asha</option><option value="ravi">Ravi</option>
             </select>
-          </label>
+          </label> : <label className="field">Request code from the person
+            <input id="f-subject" value={form.subject} autoComplete="off" maxLength={40}
+              placeholder="Paste their code" onChange={e => setForm({ ...form, subject: e.target.value.trim() })} />
+          </label>}
           <label className="field">Purpose
             <select id="f-purpose" value={form.purpose} onChange={set("purpose")}>
               {purposes.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}
@@ -84,10 +87,10 @@ export default function CompanyPanel() {
           <label className="note" style={{ display: "flex", alignItems: "center", gap: 10, margin: "16px 0" }}>
             <input type="checkbox" id="require-age" style={{ width: "auto" }}
               checked={restricted} onChange={(e) => setRestricted(e.target.checked)} />
-            Age-restricted delivery · Require proof of 18+ without collecting a birth date
+            Age-restricted delivery · Simulated 18+ credential
           </label>
         )}
-        <div className="btnrow"><button id="send-request" onClick={send} disabled={busy || !policy}>Send request</button></div>
+        <div className="btnrow"><button id="send-request" onClick={send} disabled={busy || !policy || !form.subject}>Send request</button></div>
         <p className="note">Each purpose only allows certain fields (for example delivery allows address, name and phone). Try asking for something it does not allow.</p>
         {error && <p className="err" id="org-error">{error}</p>}
       </div>
@@ -100,7 +103,7 @@ export default function CompanyPanel() {
           return (
             <div className="reqrow org-request" key={r.requestId} data-status={r.status} data-request={r.requestId}>
               <div>
-                {FIELDS[r.field] ?? r.field} of <strong>{r.subject}</strong>, for {label(r.purpose)}{r.needsAgeProof && " · 18+ required"}
+                {FIELDS[r.field] ?? r.field} · <strong style={{overflowWrap:"anywhere"}}>{r.subject}</strong>, for {label(r.purpose)}{r.needsAgeProof && " · 18+ required"}
                 <span className={`pill ${r.status}`}>{r.status}</span>
               </div>
               <div className="mono">{r.durationSec >= 60 ? `${r.durationSec / 60} min` : `${r.durationSec} s`} requested</div>
@@ -113,7 +116,7 @@ export default function CompanyPanel() {
                   <div className="btnrow"><button className="secondary get-data-btn" onClick={() => collect(r.requestId)}>Try again anyway</button></div>
                 </>
               )}
-              {res?.value !== undefined && <div className="value data-result">{FIELDS[res.field] ?? res.field}: {String(res.value)}</div>}
+              {r.status === "approved" && res?.value !== undefined && <div className="value data-result">{FIELDS[res.field] ?? res.field}: {String(res.value)}</div>}
               {res?.error && <p className="err data-error">{res.error}</p>}
             </div>
           );

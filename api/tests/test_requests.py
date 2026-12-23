@@ -29,7 +29,7 @@ class System:
     """Gateway + proxy + access service + pretend IPFS, all in one process."""
 
     def __init__(self, tmp_path):
-        self.settings = Settings(internal_secret=SECRET, data_dir=tmp_path)
+        self.settings = Settings(internal_secret=SECRET, data_dir=tmp_path, demo_login=True)
         self.clock = FakeClock()
         self.ipfs = FakeIpfs()
         self.proxy_db = tmp_path / "proxy.db"

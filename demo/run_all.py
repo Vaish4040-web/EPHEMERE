@@ -176,7 +176,7 @@ def main():
         sys.exit(1)
 
     say("\nEverything is running:")
-    say(f"  Vault (Asha)       {web_url}/vault" if not args.no_web else "  (web app not started)")
+    say(f"  Sign in            {web_url}/" if not args.no_web else "  (web app not started)")
     if not args.no_web:
         say(f"  Company page       {web_url}/company")
         say(f"  Browser self-test  {web_url}/lab")

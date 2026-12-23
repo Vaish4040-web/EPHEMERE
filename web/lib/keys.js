@@ -3,9 +3,11 @@
 import { fromB64, sha256Hex, toB64 } from "./bytes";
 import { loadUmbral, ownerFromKeys } from "./pre";
 
-const KEY = "ephemere.ownerKeys.v1";
+import { activeAccount } from "./account";
 
 async function loadKeys() {
+  const account = activeAccount();
+  const KEY = "ephemere.ownerKeys.v1" + (account.demo ? "" : "." + account.id);
   const U = await loadUmbral();
   let created = false;
   let stored = null;

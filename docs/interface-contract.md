@@ -72,13 +72,13 @@ Users, auditors or a public page should **store checkpoints themselves**. Tamper
 | Method + path | Who | What |
 |---|---|---|
 | `GET /api/status` | anyone | Honest status of every part (no secrets) |
-| `POST /api/demo/login` | anyone | `{account: "asha"|"ravi"|"quickdeliver"}` -> `{token, account:{id, role, name}}`. **Demo only: no passwords.** Switch off with `DEMO_LOGIN=off`. |
+| `POST /api/demo/login` | anyone | `{account: "asha"|"ravi"|"quickdeliver"}` -> `{token, account:{id, role, name}}`. **Demo only: no passwords.** Disabled by default. Enable locally with `DEMO_LOGIN=on`. |
 | `POST /api/assets` | user | Upload an encrypted file: `{assetId, label, iv, capsule, wrappedDek, ownerPk, verifyingPk, ciphertext}` (all base64 except ids and label) -> `201 {assetId, cid, sizeBytes}` |
 | `GET /api/assets` | user | The caller's own files: `{assets:[{assetId, label, cid, sizeBytes, createdAt}]}` |
 | `GET /api/assets/{id}` | owner | Metadata plus the pieces needed to open the file (`iv, capsule, wrappedDek, ownerPk, verifyingPk`) |
 | `GET /api/assets/{id}/ciphertext` | owner | The encrypted bytes (`application/octet-stream`), fetched from IPFS |
 
-Rules: send `Authorization: Bearer <token>`. Files are at most **5 MB**. The `label` is stored **unencrypted** (letters, digits, space and `._()-`, 1 to 40 characters), so it must never hold personal details. `assetId` is a lower-case UUIDv4. `iv` is exactly 12 bytes, public keys exactly 33 bytes. Someone else's file looks like it does not exist (`404`), a company asking for user-only endpoints gets `403`. If IPFS is down, nothing is recorded and the answer is `502 STORAGE_UNAVAILABLE`. **The browser recomputes the CID of every file it fetches and refuses mismatches.**
+Demo clients send `Authorization: Bearer <token>`. Registered clients use the [M8 session](M8.md). Files are at most **5 MB**. The `label` is stored **unencrypted** (letters, digits, space and `._()-`, 1 to 40 characters), so it must never hold personal details. `assetId` is a lower-case UUIDv4. `iv` is exactly 12 bytes, public keys exactly 33 bytes. Someone else's file looks like it does not exist (`404`), a company asking for user-only endpoints gets `403`. If IPFS is down, nothing is recorded and the answer is `502 STORAGE_UNAVAILABLE`. **The browser recomputes the CID of every file it fetches and refuses mismatches.**
 
 ### M5 draft · age-restricted delivery
 
@@ -165,7 +165,7 @@ Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `GRANT_REVOKED`, `GRANT_EXPIRED`, `PROOF_
 1. M5 uses a Node subprocess with snarkjs. See the M5 section above.
 2. Where are wrapped DEKs and metadata stored for the MVP: SQLite or Postgres? (C + D)
 3. Does the browser upload to IPFS directly, or through the backend? **Proposal: through the backend** (browser sends ciphertext, backend talks to Kubo), because Kubo's API gives full control of the node and must never be exposed. The browser always recomputes the CID of what it fetches (tested in `spikes/ipfs`). (B + D)
-4. Authentication for users and orgs: simple email+password with JWT for the MVP? (D + C)
+4. M8 uses a unique username and password with a server-side session. See [M8](M8.md).
 5. **Answered in M3:** kfrags are signed by the owner's signing key, and the proxy verifies them against the owner's key, the file's key and the access service's key. The browser never talks to the proxy: the gateway checks the person's session first, then forwards the pieces with the internal secret. Still open for the report: the gateway is trusted to pass them on honestly (it is the operator).
 
 ### M6 browser verification

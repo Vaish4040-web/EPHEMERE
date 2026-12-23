@@ -1,0 +1,29 @@
+.entry { min-height:calc(100svh - 96px); display:flex; flex-direction:column; justify-content:center; gap:22px; }
+.brand { display:flex; align-items:center; gap:12px; font-weight:800; font-size:15px; letter-spacing:.18em; }
+.dot { width:20px; height:20px; border:5px double #2f9983; border-radius:50%; }
+.panel { border-radius:24px; overflow:hidden; display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--line); }
+.intro { background:radial-gradient(ellipse at top,#1a584c,#0c302e 84%); color:#effff9; padding:40px 32px; display:flex; flex-direction:column; justify-content:center; }
+.seal { color:#adf4cf; width:100%; max-height:240px; margin-bottom:28px; }
+.intro h1 { font-size:clamp(26px,3.4vw,34px); line-height:1.15; letter-spacing:-.045em; }
+.intro p { color:#c2ded6; margin-top:14px; }
+.form { padding:42px 34px; background:var(--card); display:flex; flex-direction:column; justify-content:center; overflow-wrap:anywhere; }
+.form h2 { font-size:28px; letter-spacing:-.04em; margin:0; }
+.form label { display:block; margin-top:18px; font-size:14px; font-weight:600; }
+.form input { display:block; font:inherit; font-size:16px; padding:12px; margin:5px 0; }
+.form small { display:block; color:var(--muted); line-height:1.45; }
+.form .primary { background:#106854; color:white; padding:13px; margin:22px 0 8px; width:100%; text-align:center; text-decoration:none; border-radius:10px; }
+.form .primary:hover { background:#125145; }
+.link { background:none; color:var(--accent); font-size:14px; margin-top:6px; }
+.roles { display:flex; padding:4px; background:var(--bg); border-radius:10px; border:1px solid var(--line); margin:10px 0; }
+.roles button { flex:1; padding:9px 5px; background:none; color:var(--muted); font-size:14px; }
+.roles button[aria-pressed=true] { background:#c7f4de; color:#123d38; }
+.footer { display:flex; flex-wrap:wrap; gap:18px; font-size:14px; }
+.footer a { color:var(--muted); }
+@media(max-width:720px) {
+  .panel { display:block; }
+  .intro,.form { padding:24px; }
+  .intro p { display:none; }
+  .intro { display:block; }
+  .intro h1 { font-size:22px; }
+  .seal { float:right; width:24%; margin:0; }
+}

@@ -1,13 +1,14 @@
-"""DEMO sign-in. There are no passwords: anyone who can reach the gateway can sign in as a demo account.
-That is fine for a local demo and is NOT real security (say so in the report). Switch it off with DEMO_LOGIN=off."""
+"""Registered sessions and an optional, separate demo bearer-token path."""
+import time
 import secrets
 from dataclasses import dataclass
 from typing import Callable
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 from api.common.errors import ApiError
+from api.gateway.accounts import Accounts, browser
 
 # Fixed IDs (valid UUIDv4) so the audit log and tests can refer to the same people every time.
 ACCOUNTS = {
@@ -35,9 +36,17 @@ class AuthKit:
     require_org: Callable
 
 
-def make_auth(demo_login: bool = True) -> AuthKit:
+def make_auth(demo_login: bool = False, db_path=None, clock=time.time) -> AuthKit:
     sessions: dict[str, dict] = {}      # token -> account (lives in memory; a restart signs everyone out)
     router = APIRouter()
+
+    registered = Accounts(db_path, clock) if db_path is not None else None
+    if registered:
+        router.include_router(registered.routes(ACCOUNTS))
+
+    @router.get("/api/auth/options")
+    def options():
+        return {"demo": demo_login}
 
     if demo_login:
         @router.post("/api/demo/login")
@@ -49,7 +58,11 @@ def make_auth(demo_login: bool = True) -> AuthKit:
             sessions[token] = account
             return {"token": token, "account": account}
 
-    def current_account(authorization: str | None = Header(default=None)) -> dict:
+    def current_account(request: Request, response: Response, authorization: str | None = Header(default=None)) -> dict:
+        if authorization is None and registered:
+            account = registered.current(request)
+            browser(request, response)
+            return account
         if not authorization or not authorization.startswith("Bearer "):
             raise ApiError(401, "UNAUTHENTICATED", "Please sign in.")
         account = sessions.get(authorization[7:])

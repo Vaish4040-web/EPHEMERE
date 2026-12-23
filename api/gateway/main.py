@@ -22,7 +22,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     db_path = settings.data_dir / "ephemere.db"
     init_db(db_path)
     owns_client = client is None
-    http = client or httpx.AsyncClient(timeout=3.0)
+    http = client or httpx.AsyncClient(timeout=3.0, trust_env=False)  # loopback services only
     secret_header = {"X-Internal-Secret": settings.internal_secret}
 
     @asynccontextmanager
@@ -34,7 +34,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     app = FastAPI(title="EPHEMERE gateway", lifespan=lifespan)
     install_error_handlers(app)
 
-    auth = make_auth(settings.demo_login)
+    auth = make_auth(settings.demo_login, db_path, clock)
     app.include_router(auth.router)
     ipfs = IpfsClient(http, settings.ipfs_url)
     app.include_router(make_assets_router(db_path, ipfs, auth.require_user))

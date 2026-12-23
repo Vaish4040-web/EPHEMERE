@@ -28,8 +28,7 @@ function sentence(e) {
   }
 }
 
-// The current Vault is fixed to Asha. Keep the checkpoint separate from the browser's file keys.
-const STORAGE = "ephemere.audit.v1.asha";
+
 
 async function compare(view, saved) {
   const { publicKey } = await apiJson("/api/audit/public-key");
@@ -39,7 +38,8 @@ async function compare(view, saved) {
   return verifyHistory(view, publicKey, saved, proof);
 }
 
-export default function HistoryPanel() {
+export default function HistoryPanel({ account }) {
+  const STORAGE = "ephemere.audit.v1." + (account.demo ? "asha" : account.id);
   const [data, setData] = useState(null);
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);

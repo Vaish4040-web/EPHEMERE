@@ -1,3 +1,5 @@
+import { accountHeaders, activeAccount } from "./account";
+
 // DEMO sign-in: no passwords (not real security). The token lives in sessionStorage, so it is forgotten when the tab closes.
 const KEY = "ephemere.sessions.v2";   // one token per demo account
 
@@ -11,7 +13,7 @@ async function signIn(account) {
   const r = await fetch("/api/demo/login", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ account }),
   });
-  if (!r.ok) throw new ApiProblem(r.status, "SIGN_IN_FAILED", "Could not sign in. Is everything running? (python demo/run_all.py)");
+  if (!r.ok) throw new ApiProblem(r.status, "SIGN_IN_FAILED", "Demo unavailable. Start the local services with DEMO_LOGIN=on for demos and benchmarks.");
   const body = await r.json();
   sessionStorage.setItem(KEY, JSON.stringify({ ...readAll(), [account]: body.token }));
   return body.token;
@@ -21,8 +23,19 @@ async function token(account) {
   return readAll()[account] || signIn(account);
 }
 
-// Calls the gateway as the given demo account. Signs in again once if the token was forgotten (for example after a restart).
-export async function api(path, { account = "asha", ...options } = {}) {
+// Only explicit demo callers use bearer tokens. Registered sessions never fall back to a demo.
+export async function api(path, { account, ...options } = {}) {
+  if (!account && !activeAccount().demo) {
+    const res = await fetch(path, { ...options, cache: "no-store",
+      headers: { ...(options.body && { "Content-Type": "application/json" }),
+        ...options.headers, ...accountHeaders() } });
+    if (res.status === 401) {
+      location.replace("/");
+      throw new Error("Sign in again.");
+    }
+    return res;
+  }
+  account ||= "asha";
   const call = async (t) => fetch(path, {
     ...options,
     headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers, Authorization: `Bearer ${t}` },

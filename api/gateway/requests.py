@@ -81,8 +81,14 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             conn.row_factory = sqlite3.Row
             yield conn
 
-    BASE = ("SELECT r.*, g.id AS grant_id, g.status AS grant_status, g.expires_epoch AS expires_epoch "
-            "FROM requests r LEFT JOIN grants g ON g.request_id = r.id ")
+    def label(row, kind):
+        demo = ACCOUNTS_BY_ID.get(row[kind + "_id"])
+        return demo["name"] if demo else row[kind + "_label"]
+
+    BASE = ("SELECT r.*, person.code AS subject_label, company.name AS org_label, g.id AS grant_id, g.status AS grant_status, g.expires_epoch AS expires_epoch "
+            "FROM requests r LEFT JOIN grants g ON g.request_id = r.id "
+            "LEFT JOIN accounts person ON person.id = r.subject_id "
+            "LEFT JOIN accounts company ON company.id = r.org_id ")
 
     def status_of(row) -> str:
         """pending / approved / denied, plus 'revoked' and 'expired' which come from the grant and the clock."""
@@ -103,11 +109,11 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             if not for_org and row["status"] == "pending":
                 out["challenge"] = age.challenge(row)
         if for_org:
-            out["subject"] = ACCOUNTS_BY_ID[row["subject_id"]]["name"]
+            out["subject"] = label(row, "subject")
             out.pop("assetId")                         # a company never learns which file was used
             out.pop("grantId")
         else:
-            out["org"] = ACCOUNTS_BY_ID[row["org_id"]]["name"]
+            out["org"] = label(row, "org")
         return out
 
     def find(conn, request_id: str, column: str, who: str):
@@ -171,7 +177,12 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
     # --------------------------------------------------------------- the company
     @router.post("/api/org/requests", status_code=201)
     def ask(body: RequestIn, org: dict = Depends(auth.require_org)):
-        person = ACCOUNTS.get(body.subject)
+        if org["id"] in ACCOUNTS_BY_ID:
+            person = ACCOUNTS.get(body.subject)
+        else:
+            with connect() as conn:
+                person = conn.execute("SELECT id, role FROM accounts WHERE code = ?",
+                                      (body.subject,)).fetchone()
         if person is None or person["role"] != "user":
             raise ApiError(404, "NOT_FOUND", "No such person.")
         if not purpose_allows(body.purpose, body.field):
@@ -316,14 +327,14 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
         await housekeeping()
         with connect() as conn:
             rows = conn.execute(
-                "SELECT i.seq, i.request_id, r.field, r.purpose, r.org_id FROM audit_index i "
-                "JOIN requests r ON r.id = i.request_id WHERE i.subject_id = ? ORDER BY i.seq", (user["id"],)).fetchall()
+                "SELECT i.seq, i.request_id, r.field, r.purpose, r.org_id, company.name AS org_label FROM audit_index i "
+                "JOIN requests r ON r.id = i.request_id LEFT JOIN accounts company ON company.id = r.org_id WHERE i.subject_id = ? ORDER BY i.seq", (user["id"],)).fetchall()
         checkpoint, events = audit.events_with_proofs([r["seq"] for r in rows])
         shown = []
         for r, e in zip(rows, events):
             shown.append({"seq": e["seq"], "ts": e["ts"], "type": e["type"], "decision": e["decision"], "reason": e["reason"],
                           "orgId": e["orgId"], "assetId": e["assetId"], "prevHash": e["prevHash"],
-                          "orgName": ACCOUNTS_BY_ID[r["org_id"]]["name"], "field": r["field"], "purpose": r["purpose"],
+                          "orgName": label(r, "org"), "field": r["field"], "purpose": r["purpose"],
                           "requestId": r["request_id"], "grantId": e["grantId"], "leafHash": e["leafHash"], "proof": e["proof"]})
         return {"checkpoint": checkpoint, "events": shown}
 

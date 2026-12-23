@@ -28,7 +28,7 @@ class AgeTests(unittest.TestCase):
         init_db(self.db)
         app = FastAPI()
         install_error_handlers(app)
-        auth = make_auth()
+        auth = make_auth(demo_login=True)
         app.include_router(auth.router)
         router, _ = make_requests_router(self.db, None, None, auth, time.time, Audit(root, self.db, time.time))
         app.include_router(router)
