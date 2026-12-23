@@ -62,3 +62,14 @@ button.danger { background: transparent; color: var(--bad); border:1px solid var
 #verification-result .err { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 #checkpoint-note { margin: 12px 0; font-size: 14px; }
 #checkpoint-note summary { cursor: pointer; color: var(--accent); }
+
+.identity { align-items:center; margin-bottom:32px; overflow-wrap:anywhere; }
+.identity a { margin-right:auto; font-size:14px; letter-spacing:.16em; font-weight:800; text-decoration:none; }
+.invite { border-left:4px solid var(--accent); }
+.invite small { display:block; margin-top:12px; color:var(--muted); }
+.invite code { overflow-wrap:anywhere; }
+#f-subject { margin-top:4px; }
+@media(max-width:540px) {
+  .card input[type=file], .card input[type=text] { max-width:100%; min-width:0; }
+  .card { overflow-wrap:anywhere; }
+}

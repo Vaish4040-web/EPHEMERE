@@ -122,7 +122,7 @@ def test_gateway_status_when_everything_is_up(settings):
     body = r.json()
     assert r.status_code == 200 and body["allOk"] is True
     assert body["proxy"]["ok"] and body["access"]["ok"] and body["ipfs"]["ok"] and body["database"]["ok"]
-    assert "0.43.1" in body["ipfs"]["detail"] and "4 tables" in body["database"]["detail"]
+    assert "0.43.1" in body["ipfs"]["detail"] and "5 tables" in body["database"]["detail"]
     assert body["audit"]["ok"] and "0 events" in body["audit"]["detail"]
     # the gateway proves who it is to the internal services...
     assert (8001, SECRET) in seen and (8002, SECRET) in seen

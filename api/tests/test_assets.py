@@ -29,7 +29,7 @@ def ipfs():
 
 @pytest.fixture
 def settings(tmp_path):
-    return Settings(internal_secret=SECRET, data_dir=tmp_path)
+    return Settings(internal_secret=SECRET, data_dir=tmp_path, demo_login=True)
 
 
 @pytest.fixture

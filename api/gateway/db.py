@@ -1,14 +1,18 @@
 """SQLite database.
 
-SCHEMA_VERSION 4 (M4). Uploaded files (assets) are never thrown away by an upgrade. Tables that were
+SCHEMA_VERSION 5 (M8). Uploaded files (assets) are never thrown away by an upgrade. Tables that were
 never used before a milestone may be replaced; anything holding real data needs a proper migration.
 """
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL CHECK(role IN ('user','org')),
+  code TEXT UNIQUE, password_hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assets (
   id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, label TEXT NOT NULL, cid TEXT NOT NULL,
   size_bytes INTEGER NOT NULL, iv TEXT NOT NULL, capsule TEXT NOT NULL, wrapped_dek TEXT NOT NULL,
@@ -55,6 +59,6 @@ def init_db(path: Path) -> None:
 
 
 def table_names(path: Path) -> list[str]:
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn:
         rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
     return sorted(r[0] for r in rows)

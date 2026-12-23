@@ -8,7 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi.testclient import TestClient
 
-from api.gateway.db import init_db
+from api.gateway.db import SCHEMA_VERSION, init_db
 from api.gateway.main import create_app as create_gateway
 from api.tests.helpers import b64
 from api.tests.test_requests import Company, Person, System, approved_request, headers_for  # noqa: F401
@@ -253,9 +253,9 @@ def test_upgrading_from_m3_keeps_requests_grants_and_files(tmp_path):
         cols = [r[1] for r in conn.execute("PRAGMA table_info(grants)")]
         assert conn.execute("SELECT id FROM grants").fetchall() == [("g1",)]
         assert conn.execute("SELECT id FROM requests").fetchall() == [("r1",)]
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert {"proxy_revoked", "expired_logged"} <= set(cols) and "audit_index" in tables
+    assert {"proxy_revoked", "expired_logged"} <= set(cols) and {"audit_index", "accounts"} <= tables
 
 
 def test_the_file_list_tells_the_browser_which_keys_made_each_file(system, asha):
