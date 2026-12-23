@@ -21,6 +21,9 @@ button:hover,a:hover{background:#0d382b}
 output{display:block;overflow-wrap:anywhere;background:#ecf3e9;padding:16px;border-radius:12px}
 [hidden]{display:none!important}
 @media(max-width:700px){.grid{grid-template-columns:1fr}svg{height:148px}h1{margin:0 0 20px}article{padding:18px}header small{max-width:130px;text-align:right}}
+.restricted{background:transparent;border:1px solid #184e40;color:#184e40;margin:14px 0 6px}
+.restricted:hover{color:white}
+#address{white-space:pre-line}
 </style></head>
 <body>
 <header><strong>Fieldnote.</strong><small>Sample store · No payment</small></header>
@@ -51,7 +54,9 @@ output{display:block;overflow-wrap:anywhere;background:#ecf3e9;padding:16px;bord
 <output hidden id="address"></output>
 <form method="post" action="/begin" id="start">
 <button>Share via EPHEMERE →</button>
-<small>Address only · Delivery · 10 minutes</small>
+<small>Standard delivery · Address only · 10 minutes</small>
+<button class="restricted" formaction="/begin/adult-delivery">Try 18+ delivery</button>
+<small>Test an age check using a sample credential. The tote itself has no age restriction.</small>
 </form>
 <a hidden href="/" id="again">Start another checkout</a>
 </article>
@@ -73,7 +78,9 @@ async function finish(){
    const data=await response.json();
    if(data.status==="approved"){
      el("title").textContent="Address received";
-     el("info").textContent="Your sample order is ready for review. No payment was taken.";
+     el("info").textContent=data.ageProofVerified
+       ? "18+ proof verified using a demo credential. No birth date was shared."
+       : "Your sample order is ready for review. No payment was taken.";
      el("address").textContent=data.address;
      el("address").hidden=false;
    }else{
