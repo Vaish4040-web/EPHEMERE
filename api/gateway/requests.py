@@ -358,16 +358,16 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
         return audit.consistency_proof(oldSize)
 
     if shop_key:
-        def checkout_request(user):
+        def checkout_request(user, restricted):
             terms = RequestIn(subject="checkout", field=TERMS["field"], purpose=TERMS["purpose"],
-                              durationSec=TERMS["durationSec"])
+                              durationSec=TERMS["durationSec"], needsAgeProof=restricted)
             return create_request(terms, {"id": SHOP_ID}, user)["requestId"]
 
-        def checkout_status(request_id, user):
+        def checkout_details(request_id, user):
             with connect() as conn:
-                return status_of(find(conn, request_id, "subject_id", user["id"]))
+                return show(find(conn, request_id, "subject_id", user["id"]), for_org=False)
 
         router.include_router(checkout_router(shop_key, clock, auth.require_user,
-                                              checkout_request, checkout_status, access))
+                                              checkout_request, checkout_details, access))
 
     return router, housekeeping

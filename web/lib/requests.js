@@ -56,6 +56,9 @@ export async function approveRequest(request, assetId, example = "adult") {
   if (!doc || typeof doc !== "object" || Array.isArray(doc) || !(request.field in doc)) {
     throw new ApiProblem(0, "FIELD_MISSING", `This file has no "${request.field}" field, so there would be nothing to share. Choose another file.`);
   }
+  if (request.field === "address" && (typeof doc.address !== "string" || !doc.address.trim())) {
+    throw new Error("Choose a profile with a delivery address.");
+  }
   const ageProof = request.needsAgeProof ? await makeAgeProof(request, example) : undefined;
   const { U, owner } = await getOwnerKeys();
   const { publicKey } = await apiJson("/api/access-key");

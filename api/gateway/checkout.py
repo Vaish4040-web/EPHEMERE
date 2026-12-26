@@ -17,9 +17,15 @@ TERMS = {"org": SHOP_NAME, "field": "address", "purpose": "DELIVERY", "durationS
 class Checkout:
     expires: float
     binding: str
+    restricted: bool = False
     owner: str = ""
     request_id: str = ""
     receipt: str = ""
+
+
+class Start(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    needsAgeProof: bool = Field(default=False, strict=True)
 
 
 class Ticket(BaseModel):
@@ -32,7 +38,7 @@ class Exchange(Ticket):
     receipt: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
-def checkout_router(key, clock, require_user, create_request, status, access):
+def checkout_router(key, clock, require_user, create_request, details, access):
     router = APIRouter()
     orders = {}
     lock = Lock()
@@ -55,7 +61,7 @@ def checkout_router(key, clock, require_user, create_request, status, access):
 
     # Only the two shop server routes use the integration credential.
     @router.post("/integration/checkout/start", dependencies=[Depends(shop)])
-    def start():
+    def start(body: Start | None = None):
         with lock:
             now = clock()
             for ticket in list(orders):
@@ -64,7 +70,7 @@ def checkout_router(key, clock, require_user, create_request, status, access):
             if len(orders) >= 500:
                 raise ApiError(429, "BUSY", "Please retry later.")
             ticket = secrets.token_urlsafe(32)
-            order = Checkout(now + 600, secrets.token_urlsafe(32))
+            order = Checkout(now + 600, secrets.token_urlsafe(32), bool(body and body.needsAgeProof))
             orders[ticket] = order
             return {"ticket": ticket, "binding": order.binding}
 
@@ -72,22 +78,27 @@ def checkout_router(key, clock, require_user, create_request, status, access):
     def preview(body: Ticket, user=Depends(require_user)):
         with lock:
             order = owned(body, user)
-            return {**TERMS, "expires": order.expires}
+            return {**TERMS, "expires": order.expires, "needsAgeProof": order.restricted}
 
     @router.post("/api/checkout/request")
     def request(body: Ticket, user=Depends(require_user)):
         with lock:
             order = owned(body, user)
             if not order.request_id:
-                order.request_id = create_request(user)
+                order.request_id = create_request(user, order.restricted)
                 order.owner = user["id"]
-            return {**TERMS, "requestId": order.request_id, "status": status(order.request_id, user)}
+            info = details(order.request_id, user)
+            result = {**TERMS, "requestId": order.request_id, "status": info["status"],
+                      "needsAgeProof": order.restricted}
+            if order.restricted and info["status"] == "pending":
+                result["challenge"] = info["challenge"]
+            return result
 
     @router.post("/api/checkout/finish")
     def finish(body: Ticket, user=Depends(require_user)):
         with lock:
             order = owned(body, user)
-            if not order.request_id or status(order.request_id, user) not in ("approved", "denied"):
+            if not order.request_id or details(order.request_id, user)["status"] not in ("approved", "denied"):
                 raise ApiError(409, "NO_DECISION", "Approve or decline this request first.")
             order.receipt = secrets.token_urlsafe(32)
             order.expires = min(order.expires, clock() + 60)
@@ -101,9 +112,15 @@ def checkout_router(key, clock, require_user, create_request, status, access):
                     and secrets.compare_digest(order.receipt, body.receipt)):
                 raise ApiError(403, "FORBIDDEN", "Checkout does not match.")
             del orders[body.ticket]  # Consume once, before awaiting the proxy.
-        if status(order.request_id, {"id": order.owner}) == "denied":
+        info = details(order.request_id, {"id": order.owner})
+        if info["status"] == "denied":
             return {"status": "denied"}
+        if order.restricted != info.get("needsAgeProof", False):
+            raise ApiError(403, "POLICY_MISMATCH", "Checkout terms changed.")
         result = await access(order.request_id, {"id": SHOP_ID})
-        return {"status": "approved", "address": result["value"]}
+        response = {"status": "approved", "address": result["value"]}
+        if order.restricted:
+            response["ageProofVerified"] = True
+        return response
 
     return router

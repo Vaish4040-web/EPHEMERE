@@ -50,7 +50,16 @@ def page():
 
 @app.post("/begin", dependencies=[Depends(local)])
 async def begin():
-    order = await gateway("start", {})
+    return await redirect_checkout(False)
+
+
+@app.post("/begin/adult-delivery", dependencies=[Depends(local)])
+async def adult_delivery():
+    return await redirect_checkout(True)
+
+
+async def redirect_checkout(restricted):
+    order = await gateway("start", {"needsAgeProof": restricted})
     response = RedirectResponse(WEB + "/consent#" + order["ticket"], status_code=303)
     response.set_cookie(COOKIE, order["binding"], httponly=True, samesite="lax", max_age=600, path="/complete")
     return response
