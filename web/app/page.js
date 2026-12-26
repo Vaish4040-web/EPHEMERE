@@ -37,7 +37,8 @@ export default function Home() {
     setError(""); setBusy(true);
     try {
       const result = await auth(signup ? "register" : "login", signup ? { ...data, role } : data);
-      location.replace(portal(result.account));
+      const resume = new URLSearchParams(location.search).get("resume") === "checkout";
+      location.replace(resume && result.account.role === "user" ? "/consent" : portal(result.account));
     } catch (e) { setError(e.message); setBusy(false); }
   }
 
