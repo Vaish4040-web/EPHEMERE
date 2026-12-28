@@ -12,7 +12,7 @@ export default function Portal({ role, children }) {
 
   useEffect(() => {
     let live = true;
-    const demo = new URLSearchParams(location.search).get("demo") === "1";
+    const demo = role !== "admin" && new URLSearchParams(location.search).get("demo") === "1";
     async function load() {
       const user = demo && (await auth("options")).demo
         ? { demo: true, role, id: person ? "asha" : "quickdeliver" }
@@ -43,7 +43,7 @@ export default function Portal({ role, children }) {
       <button className="secondary" onClick={leave}>{account.demo ? "Exit demo" : "Sign out"}</button>
     </header>
     {error && <p role="alert" className="err">{error}</p>}
-    <h1>{person ? "Personal vault" : "Company portal"}</h1>
+    <h1>{person ? "Personal vault" : role === "admin" ? "Company reviews" : "Company portal"}</h1>
     {person && !account.demo && <div className="card invite">
       <strong>Your request code</strong>
       <p>Share this code with a company you trust. It lets them ask for data. You still decide what to approve.</p>
@@ -53,9 +53,9 @@ export default function Portal({ role, children }) {
           catch { setError("Select and copy the code manually."); }
         }}>{copied ? "Copied" : "Copy code"}</button>
       </div>
-      <small>Company names are self-registered. Confirm the username before approving.</small>
+      <small>Verified means a local administrator reviewed the application. Always check the company and purpose.</small>
     </div>}
-    {!person && <p>Request one field at a time. Your username is visible to the person you contact.</p>}
+    {role === "org" && <p>Request one field at a time. Your username is visible to the person you contact.</p>}
     {Children.map(children, child => cloneElement(child, { account, demo: !!account.demo }))}
     <details><summary>Service status</summary><StatusPanel /></details>
   </>;

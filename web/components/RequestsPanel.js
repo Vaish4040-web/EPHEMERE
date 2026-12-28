@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toB64 } from "../lib/bytes";
 import { getOwnerKeys } from "../lib/keys";
 import { approveRequest, denyRequest, listUserRequests, revokeGrant } from "../lib/requests";
+import { sharingFiles, fileTitle } from "../lib/profile.mjs";
 import { listFiles } from "../lib/vault";
 
 const FIELDS = { address: "address", name: "name", phone: "phone number", blood_group: "blood group" };
@@ -30,18 +31,23 @@ export default function RequestsPanel() {
   useEffect(() => {
     refresh();
     const t = setInterval(refresh, 3000);
-    return () => clearInterval(t);
+    window.addEventListener("ephemere-profile-saved", refresh);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("ephemere-profile-saved", refresh);
+    };
   }, [refresh]);
 
   // Only files made with THIS browser's keys can be shared from here.
-  const mine = myPk ? files.filter((f) => f.ownerPk === myPk) : [];
-  const hidden = files.length - mine.length;
+  const mine = myPk ? sharingFiles(files, myPk) : [];
+  const hidden = myPk ? files.filter(f => f.ownerPk !== myPk).length : 0;
+  const selected = id => mine.find(f => f.assetId === pick[id])?.assetId ?? mine[0]?.assetId;
 
   async function act(request, action) {
     const id = request.requestId;
     setBusy((b) => ({ ...b, [id]: true })); setProblems((p) => ({ ...p, [id]: "" }));
     try {
-      if (action === "approve") await approveRequest(request, pick[id] ?? mine[0]?.assetId, credentials[id]);
+      if (action === "approve") await approveRequest(request, selected(id), credentials[id]);
       else if (action === "deny") await denyRequest(id);
       else await revokeGrant(request.grantId);
       await refresh();
@@ -57,7 +63,9 @@ export default function RequestsPanel() {
       {requests.map((r) => (
         <div className="reqrow incoming" key={r.requestId} data-status={r.status} data-request={r.requestId}>
           <div>
-            <strong>{r.org}</strong> wants your <strong>{FIELDS[r.field] ?? r.field}</strong> for {PURPOSES[r.purpose] ?? r.purpose},
+            <strong>{r.business ? r.business + " (@" + r.org + ")" : r.org}</strong>
+            {r.verified && <span className="pill allow">Verified company</span>}
+            {r.verified === false && <span className="pill deny">Company unavailable</span>} wants your <strong>{FIELDS[r.field] ?? r.field}</strong> for {PURPOSES[r.purpose] ?? r.purpose},
             for {length(r.durationSec)}.
             <span className={`pill ${r.status}`}>{r.status}</span>
           </div>
@@ -77,11 +85,11 @@ export default function RequestsPanel() {
               {mine.length > 0 && (
                 <div className="btnrow">
                   <label className="field">Share from this file
-                    <select className="pick-file" value={pick[r.requestId] ?? mine[0].assetId} onChange={(e) => setPick((p) => ({ ...p, [r.requestId]: e.target.value }))}>
-                      {mine.map((f) => <option key={f.assetId} value={f.assetId}>{f.label} ({new Date(f.createdAt).toLocaleTimeString()})</option>)}
+                    <select className="pick-file" value={selected(id)} onChange={(e) => setPick((p) => ({ ...p, [r.requestId]: e.target.value }))}>
+                      {mine.map((f) => <option key={f.assetId} value={f.assetId}>{fileTitle(f)}</option>)}
                     </select>
                   </label>
-                  <button className="approve-btn" onClick={() => act(r, "approve")} disabled={busy[r.requestId]}>{r.needsAgeProof ? (busy[r.requestId] ? "Working…" : "Prove 18+ and approve") : "Approve"}</button>
+                  <button className="approve-btn" onClick={() => act(r, "approve")} disabled={busy[r.requestId] || r.verified === false}>{r.needsAgeProof ? (busy[r.requestId] ? "Working…" : "Prove 18+ and approve") : "Approve"}</button>
                   <button className="secondary deny-btn" onClick={() => act(r, "deny")} disabled={busy[r.requestId]}>Deny</button>
                 </div>
               )}

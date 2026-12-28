@@ -12,3 +12,5 @@
 .actions { display:flex; gap:12px; flex-wrap:wrap; margin-top:22px; }
 .actions button { flex:auto; padding:13px; }
 .actions button:last-child { background:#116653; color:white; }
+.proof { background:var(--bg); border-radius:12px; padding:16px; margin:0 0 20px; }
+.proof select { margin-bottom:0; background:var(--card); }

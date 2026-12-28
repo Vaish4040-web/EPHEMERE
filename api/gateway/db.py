@@ -1,15 +1,26 @@
 """SQLite database.
 
-SCHEMA_VERSION 5 (M8). Uploaded files (assets) are never thrown away by an upgrade. Tables that were
+SCHEMA_VERSION 6 (M11). Uploaded files (assets) are never thrown away by an upgrade. Tables that were
 never used before a milestone may be replaced; anything holding real data needs a proper migration.
 """
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS administrators (
+  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS companies (
+  org_id TEXT PRIMARY KEY, business TEXT NOT NULL, reference TEXT NOT NULL, purpose TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','verified','rejected','suspended')),
+  revision INTEGER NOT NULL, updated INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '',
+  key_hash TEXT UNIQUE, key_hint TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS verified_reference ON companies(reference) WHERE status='verified';
+CREATE TABLE IF NOT EXISTS reviews (
+  org_id TEXT NOT NULL, operator_id TEXT NOT NULL, revision INTEGER NOT NULL, decision TEXT NOT NULL,
+  note TEXT NOT NULL, reviewed INTEGER NOT NULL, PRIMARY KEY(org_id,revision));
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL CHECK(role IN ('user','org')),
   code TEXT UNIQUE, password_hash TEXT NOT NULL);
@@ -46,6 +57,8 @@ def init_db(path: Path) -> None:
         elif version < 3:      # M2 -> M3: uploaded files (assets) are KEPT; requests and grants were never used before M3
             conn.executescript("DROP TABLE IF EXISTS requests; DROP TABLE IF EXISTS grants;")
         conn.executescript(SCHEMA)
+        if "via_shop" not in {r[1] for r in conn.execute("PRAGMA table_info(requests)")}:
+            conn.execute("ALTER TABLE requests ADD COLUMN via_shop INTEGER NOT NULL DEFAULT 0")
         # M3 -> M4: requests, grants and files are KEPT; two bookkeeping columns are added to grants
         have = [r[1] for r in conn.execute("PRAGMA table_info(grants)")]
         if "proxy_revoked" not in have:

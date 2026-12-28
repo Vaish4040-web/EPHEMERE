@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import ProfilePanel from "./ProfilePanel";
+import { PROFILE_LABEL } from "../lib/profile.mjs";
 import { toB64 } from "../lib/bytes";
 import { getOwnerKeys } from "../lib/keys";
 import { listFiles, openFile, sampleProfile, uploadFile } from "../lib/vault";
 
 const kb = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
 
-// Asha's keys, upload and files. Everything is encrypted in THIS browser before anything is sent.
+// Keys stay local. The profile uses the same upload path as other encrypted files.
 export default function FilesPanel() {
   const [keys, setKeys] = useState(null);
   const [files, setFiles] = useState([]);
@@ -34,6 +36,10 @@ export default function FilesPanel() {
   }, [refresh]);
 
   async function upload(bytes, name) {
+    if (name === PROFILE_LABEL) {
+      setError("This label is reserved for My profile. Choose another label.");
+      return;
+    }
     setBusy(true); setError("");
     try { await uploadFile({ label: name, bytes }); await refresh(); }
     catch (e) { setError(e.message); }
@@ -55,6 +61,7 @@ export default function FilesPanel() {
 
   return (
     <>
+      <ProfilePanel files={files} pk={keys?.pk} refresh={refresh} />
       <div className="card" id="keys-card" data-ready={keys ? "true" : "false"}>
         <strong>Your keys</strong>
         {!keys && <p className="note">Preparing...</p>}
@@ -89,7 +96,7 @@ export default function FilesPanel() {
           return (
             <div className="filerow file-row" key={f.assetId} data-asset={f.assetId}>
               <div className="filehead">
-                <span>{f.label} <span className="mono">({kb(f.sizeBytes)})</span></span>
+                <span>{f.label === PROFILE_LABEL ? "Profile · " + new Date(f.createdAt).toLocaleString() : f.label} <span className="mono">({kb(f.sizeBytes)})</span></span>
                 <span className="btnrow" style={{ margin: 0 }}>
                   {keys && f.ownerPk !== keys.pk && <span className="note other-keys">other keys: cannot be opened here</span>}
                   <button className="open-btn" onClick={() => open(f.assetId)} disabled={!!keys && f.ownerPk !== keys.pk}>Open</button>

@@ -76,11 +76,15 @@ def test_expiry_and_stale_tabs(app, clock):
         assert client.get("/api/assets").status_code == 401
 
 
-def test_only_the_intended_user_receives_requests(app):
+def test_only_the_intended_user_receives_requests(app, tmp_path):
     with TestClient(app) as person, TestClient(app) as other, TestClient(app) as org:
         who = register(person)
         register(other, "other")
-        register(org, "parcels", "org")
+        company = register(org, "parcels", "org")
+        # This M8 fixture exercises routing after the M11 review gate.
+        with closing(sqlite3.connect(tmp_path / "ephemere.db")) as db, db:
+            db.execute("INSERT INTO companies(org_id,business,reference,purpose,status,revision,updated) "
+                       "VALUES(?,'Parcels','REF-1','Parcel delivery','verified',2,0)", (company["id"],))
         assert org.get("/api/assets").status_code == 403
         assert person.get("/api/org/requests").status_code == 403
         for invalid in ("asha", who["name"]):

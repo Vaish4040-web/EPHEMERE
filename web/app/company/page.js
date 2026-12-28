@@ -1,5 +1,5 @@
 import Portal from "../../components/Portal";
-import CompanyPanel from "../../components/CompanyPanel";
+import BusinessPanel from "../../components/BusinessPanel";
 
 
 export const metadata = { title: "Company - EPHEMERE" };
@@ -7,7 +7,7 @@ export const metadata = { title: "Company - EPHEMERE" };
 export default function CompanyPage() {
   return (
     <Portal role="org">
-      <CompanyPanel />
+      <BusinessPanel />
     </Portal>
   );
 }

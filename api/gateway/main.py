@@ -12,6 +12,7 @@ from api.common.errors import install_error_handlers
 from api.gateway.assets import make_assets_router
 from api.gateway.audit_service import Audit
 from api.gateway.auth import make_auth
+from api.gateway.companies import company_router
 from api.gateway.db import init_db, table_names
 from api.gateway.internal import InternalClient
 from api.gateway.ipfs import IpfsClient
@@ -37,12 +38,14 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
 
     auth = make_auth(settings.demo_login, db_path, clock)
     app.include_router(auth.router)
+    app.include_router(company_router(db_path, auth, clock))
     ipfs = IpfsClient(http, settings.ipfs_url)
     app.include_router(make_assets_router(db_path, ipfs, auth.require_user))
     audit = Audit(settings.data_dir, db_path, clock)      # refuses to start if the log file was tampered with
     app.state.audit = audit
     requests_router, _housekeeping = make_requests_router(db_path, ipfs, InternalClient(http, settings), auth, clock, audit,
-                                                            os.environ.get("EPHEMERE_SHOP_KEY"))
+                                                            os.environ.get("EPHEMERE_SHOP_KEY"),
+                                                            company_mode=os.environ.get("EPHEMERE_COMPANY_MODE") == "on")
     app.include_router(requests_router)
 
     async def check_internal(name: str, url: str) -> dict:

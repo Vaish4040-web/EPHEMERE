@@ -1,0 +1,15 @@
+.panel { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:clamp(16px,4vw,28px); margin-bottom:16px; }
+.heading,.actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.heading { justify-content:space-between; }
+.panel h2 { font-size:25px; letter-spacing:-.035em; margin:0; }
+.kicker { color:var(--accent); font-weight:750; font-size:11px; letter-spacing:.15em; }
+.grid { display:grid; gap:16px; grid-template-columns:repeat(2,minmax(0,1fr)); min-width:0; margin:18px 0; border:none; padding:18px 0; border-block:1px solid var(--line); }
+.wide { grid-column:1/-1; }
+.panel label { font-size:14px; font-weight:600; }
+.panel input,.panel textarea,.panel select { display:block; font:400 16px/1.4 system-ui; margin-top:6px; padding:11px; }
+.panel textarea { resize:vertical; min-height:88px; }
+.panel button:not(:global(.secondary)) { color:white; background:#126753; }
+.hint,.stamp { font-size:14px; }
+.grid .hint { align-self:center; margin:0; }
+.stamp { color:var(--text); font-weight:550; margin:10px 0; }
+@media(max-width:560px) { .grid {grid-template-columns:minmax(0,1fr);} }
