@@ -79,6 +79,7 @@ export default function Consent() {
       <small>CHECKOUT PERMISSION</small>
       <h1>Share your address?</h1>
       {view ? <>
+        {view.terms.verified && <p className="ok">Verified company · Reviewed by the local administrator</p>}
         <p><strong>{view.terms.org}</strong> wants your delivery address for a sample order.</p>
         <dl>
           <dt>Shared field</dt><dd>Address</dd>

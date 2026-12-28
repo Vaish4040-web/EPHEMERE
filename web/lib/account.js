@@ -31,4 +31,4 @@ export async function auth(action, data, id) {
   return body;
 }
 
-export const portal = account => account.role === "user" ? "/vault" : "/company";
+export const portal = account => account.role === "user" ? "/vault" : account.role === "admin" ? "/admin" : "/company";

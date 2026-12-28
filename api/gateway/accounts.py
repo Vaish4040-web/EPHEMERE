@@ -112,6 +112,9 @@ class Accounts:
             encoded = password_hash(raw.encode())
             try:
                 with closing(sqlite3.connect(self.db)) as conn, conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    if conn.execute("SELECT 1 FROM administrators WHERE name=?", (body.name,)).fetchone():
+                        raise unavailable
                     conn.execute("INSERT INTO accounts(id,name,role,code,password_hash) "
                                  "VALUES(:id,:name,:role,:code,:hash)", {**account, "hash": encoded})
             except sqlite3.IntegrityError:
@@ -123,7 +126,9 @@ class Accounts:
             self.throttle(request)
             with closing(sqlite3.connect(self.db)) as conn:
                 conn.row_factory = sqlite3.Row
-                row = conn.execute("SELECT * FROM accounts WHERE name=?", (body.name,)).fetchone()
+                row = conn.execute("SELECT id,name,role,code,password_hash FROM accounts WHERE name=? "
+                                   "UNION ALL SELECT id,name,'admin',NULL,password_hash FROM administrators WHERE name=?",
+                                   (body.name, body.name)).fetchone()
             try:
                 Argon2id.verify_phc_encoded(body.password.get_secret_value().encode(),
                                             row["password_hash"] if row else self.dummy)

@@ -107,13 +107,14 @@ export default function CompanyPanel({ demo }) {
                 <span className={`pill ${r.status}`}>{r.status}</span>
               </div>
               <div className="mono">{r.durationSec >= 60 ? `${r.durationSec / 60} min` : `${r.durationSec} s`} requested</div>
-              {r.status === "approved" && <div className="btnrow"><button className="get-data-btn" onClick={() => collect(r.requestId)}>Get the data</button></div>}
+              {!r.viaShop && r.status === "approved" && <div className="btnrow"><button className="get-data-btn" onClick={() => collect(r.requestId)}>Get the data</button></div>}
+              {r.viaShop && <p className="note">Checkout collects the address once. No personal request code is shown.</p>}
               {r.status === "pending" && <p className="note">Waiting for {r.subject} to decide...</p>}
               {r.status === "denied" && <p className="note">{r.subject} said no.</p>}
               {(r.status === "expired" || r.status === "revoked") && (
                 <>
                   <p className="note">This permission has ended.</p>
-                  <div className="btnrow"><button className="secondary get-data-btn" onClick={() => collect(r.requestId)}>Try again anyway</button></div>
+                  {!r.viaShop && <div className="btnrow"><button className="secondary get-data-btn" onClick={() => collect(r.requestId)}>Try again anyway</button></div>}
                 </>
               )}
               {r.status === "approved" && res?.value !== undefined && <div className="value data-result">{FIELDS[res.field] ?? res.field}: {String(res.value)}</div>}

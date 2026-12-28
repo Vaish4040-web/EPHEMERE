@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from api.common.errors import ApiError
 from api.common.policy import FIELDS, MAX_DURATION_SEC, MIN_DURATION_SEC, PURPOSES, purpose_allows
 from api.gateway import age
+from api.gateway.companies import require_verified
 from api.gateway.checkout import SHOP_ID, SHOP_NAME, TERMS, checkout_router
 from api.gateway.audit_service import Audit
 from api.gateway.auth import ACCOUNTS, ACCOUNTS_BY_ID, AuthKit
@@ -70,7 +71,7 @@ class ApproveIn(BaseModel):
         return v
 
 
-def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClient, auth: AuthKit, clock, audit: Audit, shop_key=None):
+def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClient, auth: AuthKit, clock, audit: Audit, shop_key=None, company_mode=False):
     """Returns the router and `housekeeping`, a function that logs permissions whose time is up and finishes any
     revocation the proxy has not confirmed yet. Pages refresh often, so this happens by itself."""
     router = APIRouter()
@@ -82,16 +83,20 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             conn.row_factory = sqlite3.Row
             yield conn
 
+    def check_company(org_id):
+        if org_id != SHOP_ID and org_id not in ACCOUNTS_BY_ID:
+            require_verified(db_path, org_id)
+
     def label(row, kind):
         if row[kind + "_id"] == SHOP_ID:
             return SHOP_NAME
         demo = ACCOUNTS_BY_ID.get(row[kind + "_id"])
         return demo["name"] if demo else row[kind + "_label"]
 
-    BASE = ("SELECT r.*, person.code AS subject_label, company.name AS org_label, g.id AS grant_id, g.status AS grant_status, g.expires_epoch AS expires_epoch "
+    BASE = ("SELECT r.*, person.code AS subject_label, company.name AS org_label, c.status AS review_status, c.business, g.id AS grant_id, g.status AS grant_status, g.expires_epoch AS expires_epoch "
             "FROM requests r LEFT JOIN grants g ON g.request_id = r.id "
             "LEFT JOIN accounts person ON person.id = r.subject_id "
-            "LEFT JOIN accounts company ON company.id = r.org_id ")
+            "LEFT JOIN accounts company ON company.id = r.org_id LEFT JOIN companies c ON c.org_id=r.org_id ")
 
     def status_of(row) -> str:
         """pending / approved / denied, plus 'revoked' and 'expired' which come from the grant and the clock."""
@@ -112,11 +117,19 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             if not for_org and row["status"] == "pending":
                 out["challenge"] = age.challenge(row)
         if for_org:
-            out["subject"] = label(row, "subject")
+            if row["via_shop"]:
+                out["viaShop"] = True
+                out["subject"] = "Fieldnote checkout"
+            else:
+                out["subject"] = label(row, "subject")
             out.pop("assetId")                         # a company never learns which file was used
             out.pop("grantId")
         else:
             out["org"] = label(row, "org")
+            if row["org_id"] != SHOP_ID and row["org_id"] not in ACCOUNTS_BY_ID:
+                out["verified"] = row["review_status"] == "verified"
+                if out["verified"]:
+                    out["business"] = row["business"]
         return out
 
     def find(conn, request_id: str, column: str, who: str):
@@ -180,6 +193,7 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
     # --------------------------------------------------------------- the company
     @router.post("/api/org/requests", status_code=201)
     def ask(body: RequestIn, org: dict = Depends(auth.require_org)):
+        check_company(org["id"])
         if org["id"] in ACCOUNTS_BY_ID:
             person = ACCOUNTS.get(body.subject)
         else:
@@ -190,7 +204,7 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             raise ApiError(404, "NOT_FOUND", "No such person.")
         return create_request(body, org, person)
 
-    def create_request(body, org, person):
+    def create_request(body, org, person, via_shop=False):
         if not purpose_allows(body.purpose, body.field):
             raise ApiError(422, "PURPOSE_NOT_ALLOWED", "That purpose does not allow asking for that field.")
         if body.needsAgeProof and body.purpose != "DELIVERY":
@@ -199,15 +213,16 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
         nonce, cutoff = age.issue(clock()) if body.needsAgeProof else (None, None)
         with connect() as conn:
             conn.execute("INSERT INTO requests (id, org_id, subject_id, field, purpose, duration_sec, status, created_at,"
-                         " needs_age_proof, nonce, cutoff_day) VALUES (?,?,?,?,?,?, 'pending', ?,?,?,?)",
+                         " needs_age_proof, nonce, cutoff_day, via_shop) VALUES (?,?,?,?,?,?, 'pending', ?,?,?,?,?)",
                          (request_id, org["id"], person["id"], body.field, body.purpose, body.durationSec,
-                          iso(clock()), body.needsAgeProof, nonce, cutoff))
+                          iso(clock()), body.needsAgeProof, nonce, cutoff, via_shop))
         audit.record(type="REQUEST_CREATED", org_id=org["id"], decision="n/a", reason="REQUEST_SENT",
                      subject_id=person["id"], request_id=request_id)
         return {"requestId": request_id, "status": "pending"}
 
     @router.get("/api/org/requests")
     async def org_requests(org: dict = Depends(auth.require_org)):
+        check_company(org["id"])
         await housekeeping()
         with connect() as conn:
             rows = conn.execute(BASE + "WHERE r.org_id = ? ORDER BY r.created_at DESC, r.rowid DESC", (org["id"],)).fetchall()
@@ -215,9 +230,12 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
 
     @router.post("/api/org/requests/{request_id}/access")
     async def access(request_id: str, org: dict = Depends(auth.require_org)):
+        check_company(org["id"])
         await housekeeping()
         with connect() as conn:
             row = find(conn, request_id, "org_id", org["id"])
+            if bool(row["via_shop"]) != bool(org.get("checkout")):
+                raise ApiError(403, "CHECKOUT_ONLY", "Only the checkout can collect this request.")
             asset = conn.execute("SELECT * FROM assets WHERE id = ?", (row["asset_id"],)).fetchone() if row["asset_id"] else None
         grant_id, asset_id = row["grant_id"], row["asset_id"]
 
@@ -241,6 +259,7 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
         except ApiError as e:
             record("ACCESS_DENIED", row=row, decision="deny", reason=e.code, grant_id=grant_id, asset_id=asset_id)
             raise
+        check_company(org["id"])
         # The record is written BEFORE the value leaves the gateway: no record, no data.
         record("ACCESS_ALLOWED", row=row, decision="allow", reason="OK", grant_id=grant_id, asset_id=asset_id)
         return {"requestId": request_id, "field": result["field"], "value": result["value"]}
@@ -259,6 +278,7 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
             row = find(conn, request_id, "subject_id", user["id"])
             if row["status"] != "pending":
                 raise ApiError(409, "CONFLICT", "This request has already been decided.")
+        check_company(row["org_id"])
         if row["needs_age_proof"]:
             try:
                 await run_in_threadpool(age.verify, row, body.ageProof)
@@ -357,17 +377,18 @@ def make_requests_router(db_path: Path, ipfs: IpfsClient, internal: InternalClie
     def consistency(oldSize: int = Query(ge=0)):
         return audit.consistency_proof(oldSize)
 
-    if shop_key:
-        def checkout_request(user, restricted):
+    if shop_key or company_mode:
+        def checkout_request(user, restricted, org_id):
+            check_company(org_id)
             terms = RequestIn(subject="checkout", field=TERMS["field"], purpose=TERMS["purpose"],
                               durationSec=TERMS["durationSec"], needsAgeProof=restricted)
-            return create_request(terms, {"id": SHOP_ID}, user)["requestId"]
+            return create_request(terms, {"id": org_id}, user, via_shop=True)["requestId"]
 
         def checkout_details(request_id, user):
             with connect() as conn:
                 return show(find(conn, request_id, "subject_id", user["id"]), for_org=False)
 
-        router.include_router(checkout_router(shop_key, clock, auth.require_user,
+        router.include_router(checkout_router(None if company_mode else shop_key, db_path, clock, auth.require_user,
                                               checkout_request, checkout_details, access))
 
     return router, housekeeping

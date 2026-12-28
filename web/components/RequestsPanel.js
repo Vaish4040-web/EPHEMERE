@@ -63,7 +63,9 @@ export default function RequestsPanel() {
       {requests.map((r) => (
         <div className="reqrow incoming" key={r.requestId} data-status={r.status} data-request={r.requestId}>
           <div>
-            <strong>{r.org}</strong> wants your <strong>{FIELDS[r.field] ?? r.field}</strong> for {PURPOSES[r.purpose] ?? r.purpose},
+            <strong>{r.business ? r.business + " (@" + r.org + ")" : r.org}</strong>
+            {r.verified && <span className="pill allow">Verified company</span>}
+            {r.verified === false && <span className="pill deny">Company unavailable</span>} wants your <strong>{FIELDS[r.field] ?? r.field}</strong> for {PURPOSES[r.purpose] ?? r.purpose},
             for {length(r.durationSec)}.
             <span className={`pill ${r.status}`}>{r.status}</span>
           </div>
@@ -87,7 +89,7 @@ export default function RequestsPanel() {
                       {mine.map((f) => <option key={f.assetId} value={f.assetId}>{fileTitle(f)}</option>)}
                     </select>
                   </label>
-                  <button className="approve-btn" onClick={() => act(r, "approve")} disabled={busy[r.requestId]}>{r.needsAgeProof ? (busy[r.requestId] ? "Working…" : "Prove 18+ and approve") : "Approve"}</button>
+                  <button className="approve-btn" onClick={() => act(r, "approve")} disabled={busy[r.requestId] || r.verified === false}>{r.needsAgeProof ? (busy[r.requestId] ? "Working…" : "Prove 18+ and approve") : "Approve"}</button>
                   <button className="secondary deny-btn" onClick={() => act(r, "deny")} disabled={busy[r.requestId]}>Deny</button>
                 </div>
               )}

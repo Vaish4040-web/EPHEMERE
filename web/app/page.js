@@ -54,7 +54,7 @@ export default function Home() {
         {account ? <>
           <h2>Welcome back</h2>
           <p>Signed in as @{account.name}</p>
-          <a className={s.primary} href={portal(account)}>Open {account.role === "user" ? "vault" : "company portal"} →</a>
+          <a className={s.primary} href={portal(account)}>Open {account.role === "user" ? "vault" : account.role === "admin" ? "company reviews" : "company portal"} →</a>
         </> : <>
           <h2>{signup ? "Create an account" : "Sign in"}</h2>
           <p>{signup ? "Choose how you’ll use EPHEMERE." : "Access your vault or company portal."}</p>
@@ -64,7 +64,7 @@ export default function Home() {
                 onClick={() => setRole(id)}>{id === "user" ? "Personal" : "Company"}</button>)}
             </div>}
             {signup && <small>{role === "user" ? "Keep this browser’s data. Your password alone cannot restore file keys." :
-              "People see your company username. Registration does not verify your business."}</small>}
+              "After registration, submit your company details for administrator review."}</small>}
             <label>Username
               <input name="name" autoComplete="username" autoCapitalize="none" required maxLength={30}
                 pattern="[a-zA-Z][a-zA-Z0-9_]{2,29}" title="3–30 letters, numbers or underscores. Start with a letter." />
